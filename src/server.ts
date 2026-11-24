@@ -76,6 +76,9 @@ import { createAdminFreeDiagnosisDesignV2Router } from './routes/adminFreeDiagno
 import { FreeDiagnosisDesignV2ReportPdfService } from './services/freeDiagnosisDesignV2ReportPdf';
 import { MarketingInitiativeRepo } from './services/marketingInitiativeRepo';
 import { createAdminMarketingInitiativeRouter } from './routes/adminMarketingInitiative';
+import {BusinessKaizenAnonymousKpiService} from './services/businessKaizenAnonymousKpiService';
+import {createBusinessKaizenAnonymousEventsRouter} from './routes/businessKaizenAnonymousEvents';
+import {createAdminBusinessKaizenAnonymousKpiRouter} from './routes/adminBusinessKaizenAnonymousKpi';
 import { TestCaseManagementRepo } from './services/testCaseManagementRepo';
 import { WscSalesService } from './services/wscSalesService';
 import { createAdminWebSecurityCheckRouter } from './routes/adminWebSecurityCheck';
@@ -102,6 +105,7 @@ async function main(): Promise<void> {
   const businessWebConsultationLeadRepo = new BusinessWebConsultationLeadRepo(pool);
   const freeDiagnosisSalesLauncherRepo = new FreeDiagnosisSalesLauncherRepo(pool);
   const marketingInitiativeRepo = new MarketingInitiativeRepo(pool);
+  const businessKaizenAnonymousKpiService=new BusinessKaizenAnonymousKpiService(pool,config.businessKaizenAnonymousKpi);
   const testCaseManagementRepo = new TestCaseManagementRepo(pool);
   const freeDiagnosisRuleBasedCaseRepo = new FreeDiagnosisRuleBasedCaseRepo(pool);
   const vs1ReviewReportFeedbackRepo = new Vs1ReviewReportFeedbackRepo(pool);
@@ -202,6 +206,7 @@ async function main(): Promise<void> {
     '/api/business-web-consultation-leads',
     createBusinessWebConsultationLeadRouter(businessWebConsultationLeadRepo, mailer, config),
   );
+  app.use('/api/public/business-kaizen/anonymous-events',createBusinessKaizenAnonymousEventsRouter(businessKaizenAnonymousKpiService));
   // TimeRex Standard運用中は予約状態を管理画面で手動更新する。\n  // Premiumへアップグレードし、任意URLパラメータ(lead_id)のWebhook受信を実機検証した後に有効化する。\n  // app.use('/api/webhooks/timerex/infravision-partner', createTimeRexWebhookRouter(infraVisionPartnerLeadRepo));
 
   // 情シスKAIZEN｜60分無料診断（V5）: LP→事前アンケート→担当者主導の60分診断→PDF/PPTXレポート。
@@ -269,6 +274,7 @@ async function main(): Promise<void> {
   );
   app.use('/api/admin/marketing-initiatives', ...adminAuthGate,
     createAdminMarketingInitiativeRouter(marketingInitiativeRepo, freeDiagnosisSalesLauncherRepo));
+  app.use('/api/admin/business-kaizen/anonymous-kpis',...adminAuthGate,createAdminBusinessKaizenAnonymousKpiRouter(businessKaizenAnonymousKpiService));
   app.use(
     '/api/admin/free-diagnosis-v1',
     ...adminAuthGate,

@@ -39,6 +39,7 @@ export interface Config {
   publicIntakeEnabled: boolean;
   /** Fail-closed allowlist for test-case designation. Deletion is never a runtime capability. */
   testCaseAdminEmails: string[];
+  businessKaizenAnonymousKpi: {enabled:boolean;secret:string;environment:'PRODUCTION'|'TEST';allowedOrigins:string[];allowedHostnames:string[]};
   /** PIRA administrators may export and maintain initiatives; other authenticated staff are viewers. */
   piraAdminEmails: string[];
 }
@@ -118,6 +119,10 @@ export async function loadConfig(): Promise<Config> {
     return value;
   };
 
+  const list=(value:string|undefined)=>[...new Set((value??'').split(',').map(x=>x.trim()).filter(Boolean))];
+  const anonymousSecret=process.env.BUSINESS_KAIZEN_ANONYMOUS_KPI_TURNSTILE_SECRET??'';
+  const anonymousOrigins=list(process.env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ALLOWED_ORIGINS).filter(x=>{try{return new URL(x).origin===x&&x.startsWith('https://');}catch{return false;}});
+  const anonymousHostnames=list(process.env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ALLOWED_HOSTNAMES).map(x=>x.toLowerCase()).filter(x=>/^[a-z0-9.-]+$/.test(x));
   const portalBaseUrl = required('PORTAL_BASE_URL', process.env.PORTAL_BASE_URL);
   for(const [name,value] of Object.entries({SMTP_PASSWORD:smtpPassword,GOOGLE_OAUTH_CLIENT_SECRET:googleOauthClientSecret,STAFF_JWT_SECRET:staffJwtSecret}))required(name,value.trim());
   if(process.env.NODE_ENV==='production'){
@@ -153,6 +158,7 @@ export async function loadConfig(): Promise<Config> {
     publicIntakeEnabled: process.env.DIAGNOSIS_PUBLIC_INTAKE_ENABLED === 'true',
     testCaseAdminEmails: [...new Set((process.env.TEST_CASE_ADMIN_EMAILS ?? '').split(',')
       .map(value => value.trim().toLowerCase()).filter(Boolean))],
+    businessKaizenAnonymousKpi:{enabled:process.env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ENABLED==='true'&&Boolean(anonymousSecret&&anonymousOrigins.length&&anonymousHostnames.length),secret:anonymousSecret,environment:process.env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ENVIRONMENT==='PRODUCTION'?'PRODUCTION':'TEST',allowedOrigins:anonymousOrigins,allowedHostnames:anonymousHostnames},
     piraAdminEmails: [...new Set((process.env.PIRA_ADMIN_EMAILS ?? '').split(',')
       .map(value => value.trim().toLowerCase()).filter(Boolean))],
   };
