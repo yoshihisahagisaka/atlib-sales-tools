@@ -13,7 +13,7 @@ test('workspace exposes only eligible prepared context, reviewed patterns and ex
   const view:PreparationSelectionView={
     saved:{id:selectionId,sourceCaseId:caseId,handoffId:'handoff',version:2,selection:{futureEntryIndex:0,candidates:[]},selectionHash:'a'.repeat(64),createdByUserId:'synthetic',createdAt:'2026-11-29T00:00:00Z'},
     preparation:{caseId,sourceRefs:{decision:{id:'decision',version:1,contextHash:'a'.repeat(64)},report:{id:'report',version:1,contentHash:'b'.repeat(64),approvalSnapshotHash:'c'.repeat(64)}},future:{statement:'Future',source},confirmed:[],toConfirm:[{id:'item',area:'OPERATION',topic:'入退社',purpose:'確認する',state:'UNKNOWN',source,confirmation:{question:'手順はありますか'}}],unknownWithoutAction:[]},
-    agenda:null,
+    agenda:null,customerLabel:'Synthetic Output Company',
   };
   let current:PreparationSelectionView=view;
   const seed=loadWorkPatternSeed();
@@ -59,7 +59,23 @@ test('workspace exposes only eligible prepared context, reviewed patterns and ex
     assert.equal((await reviewPost({...reviewBody,expectedVersion:2})).status,409);
     assert.equal((await reviewPost({...reviewBody,selectionVersion:1})).status,409);
     assert.equal((await reviewPost({...reviewBody,customerReleaseAllowed:true})).status,400);
+    const outputBody={...reviewBody,format:'docx'};
+    const outputPost=(payload:unknown,authorized=true,writeContext=true)=>fetch(url+'/internal-output',{
+      method:'POST',headers:authorized?{...headers,...(writeContext?{'X-Assessment-Workspace':'1'}:{})}:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)});
+    assert.equal((await outputPost(outputBody,false)).status,401);
+    assert.equal((await outputPost(outputBody,true,false)).status,403);
+    assert.equal((await outputPost({...outputBody,expectedVersion:2})).status,409);
+    assert.equal((await outputPost({...outputBody,customerReleaseAllowed:true})).status,400);
+    for(const format of ['docx','pptx']){
+      const out=await outputPost({...outputBody,format});
+      assert.equal(out.status,200);assert.equal(out.headers.get('X-Assessment-Output-Status'),'INTERNAL_REVIEW_DRAFT');
+      assert.equal(out.headers.get('X-Assessment-Workspace-Version'),'3');
+      assert.equal(out.headers.get('Cache-Control'),'no-store');
+      assert.equal(Buffer.from(await out.arrayBuffer()).subarray(0,2).toString(),'PK');
+    }
     current={saved:null,preparation:null,agenda:null};
+    assert.equal((await outputPost(outputBody)).status,409);
     assert.equal((await reviewPost(reviewBody)).status,409);
     assert.equal((await fetch(url+'/context',{headers})).status,409);
     assert.equal((await post(body)).status,409);
