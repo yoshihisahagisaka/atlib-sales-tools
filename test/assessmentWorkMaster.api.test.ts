@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import '../src/middleware/staffAuth';
 import type { AddressInfo } from 'node:net';
 import { createAdminAssessmentWorkMasterRouter } from '../src/routes/adminAssessmentWorkMaster';
 import { loadWorkPatternSeed, type WorkPattern } from '../src/domain/paidAssessmentWorkTool';
