@@ -187,6 +187,7 @@ async function restore(){
     if(option.patternRef&&!pattern)throw Error('WORKSPACE_INTEGRITY_MISMATCH');
     addDraft(pattern,option);
   }
+  if(saved.snapshot.draft.links.length)await organize();
   version=saved.version;dirty=false;
   by('save-status').textContent='保存済み v'+version;
 }

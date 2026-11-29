@@ -62,7 +62,8 @@ test('repository candidate preserves revision and rejects stale writes under sup
   assert.equal(inserts,1);
   await assert.rejects(repo.save(caseId,'staff',write),(e:unknown)=>e instanceof WorkspaceDraftError&&e.code==='WORKSPACE_VERSION_CONFLICT');
   await assert.rejects(repo.save(caseId,'staff',{...write,selectionVersion:1,expectedVersion:1}),(e:unknown)=>e instanceof WorkspaceDraftError&&e.code==='PREPARATION_STALE');
-  assert.equal(row!.draft_hash,contentHash(first.snapshot));
-  row!.draft_hash='0'.repeat(64);
+  const stored=():StoredRow=>{if(!row)throw Error('missing fake row');return row;};
+  assert.equal(stored().draft_hash,contentHash(first.snapshot));
+  stored().draft_hash='0'.repeat(64);
   await assert.rejects(repo.latest(caseId,'staff'),(e:unknown)=>e instanceof WorkspaceDraftError&&e.code==='WORKSPACE_INTEGRITY_MISMATCH');
 });
