@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/admin/assessment-workspace.css">
 <script defer src="/admin/assessment-workspace.js"></script></head>
 <body><main class="page work-page"><h1>改善設計 Work</h1>
-<p class="work-warning">内部検討用プレビュー。保存・顧客決定・納品は行いません。画面を閉じると入力内容は失われます。</p>
+<p class="work-warning" id="warning">内部検討用プレビュー。保存・顧客決定・納品は行いません。画面を閉じると入力内容は失われます。</p>
 <p id="status" role="status" aria-live="polite">読込中</p>
 <div id="workspace" hidden>
 <section class="card"><h2>1. 収集・確認対象と改善テーマ</h2><p id="future"></p>
@@ -16,5 +16,5 @@
 <div id="drafts"></div></section>
 <section class="card"><h2>3. 着手時期別の改善計画（未審査案）</h2>
 <p>早期着手は1年目の内訳です。後年度は再判断の候補です。概算費用は各案の参考値であり、共通費用・継続期間の確認前に年間総額へ合算しません。</p>
-<div id="plan"></div></section></div>
+<div id="plan"></div><button type="button" class="btn" id="save" hidden>下書きを保存</button><p id="save-status" role="status" aria-live="polite"></p></section></div>
 </main></body></html>

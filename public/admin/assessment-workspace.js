@@ -7,7 +7,7 @@ const lensLabels={ELIMINATE:'なくす',AUTOMATE:'自動化する',STANDARDIZE:'
 const timingLabels={EARLY:'早期着手',YEAR_1:'1年目',YEAR_2:'2年目',YEAR_3:'3年目'};
 const fieldLabels={title:'改善案の名称',description:'提案文言',expectedChange:'期待する変化',verificationApproach:'効果確認方法',conditions:'実現条件・確認事項',risks:'リスク・対応'};
 const stateLabels={VERIFIED_REFERENCE:'確認済み参照',UNVERIFIED_STATEMENT:'未検証の申告',UNKNOWN:'未確認'};
-let context=null,themeRows=[],themeMap=new Map(),drafts=[],next=1,dirty=false,themeSequence=0;
+let context=null,themeRows=[],themeMap=new Map(),drafts=[],next=1,dirty=false,themeSequence=0,editSequence=0,version=0,saving=false;
 const path=()=>base+'/workspace/'+encodeURIComponent(caseId);
 function el(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;}
 function button(text,fn){const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;}
@@ -20,7 +20,7 @@ function field(parent,label,type,value='',options={}){
   wrap.append(input);parent.append(wrap);return input;
 }
 function selectField(parent,label,entries,value){const w=el('label',label);const s=select(entries,value);w.append(s);parent.append(w);return s;}
-function mark(){dirty=true;renderPlan();}
+function mark(){dirty=true;editSequence++;renderPlan();}
 function money(v){return v===null?'未算定':v.toLocaleString('ja-JP')+'円';}
 function numberOrNull(input){if(input.value==='')return null;const n=Number(input.value);if(!Number.isSafeInteger(n)||n<0)throw Error('金額は0以上の整数で入力してください。');return n;}
 async function request(url,options){const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...options});
@@ -37,7 +37,7 @@ function renderSources(){
     box.append(el('strong',item.topic),el('p',(stateLabels[item.state]||item.state)+' / '+(areaLabels[item.area]||item.area)),el('p',item.purpose));
     if(item.confirmation)box.append(el('p','確認事項：'+item.confirmation.question));
     const s=selectField(box,'関連する改善対象',[['','未分類'],...context.targets.map(t=>[t.key,t.label])],'');
-    s.addEventListener('change',()=>{dirty=true;themeSequence++;themeMap.clear();by('themes').replaceChildren();renderPatterns();});
+    s.addEventListener('change',()=>{dirty=true;editSequence++;themeSequence++;themeMap.clear();by('themes').replaceChildren();renderPatterns();});
     themeRows.push({id:item.id,select:s});by('source-items').append(box);
   }
   if(!all.length)by('source-items').append(el('p','選択された確認対象はありません。改善対象を手動で選択できます。'));
@@ -66,9 +66,9 @@ function renderPatterns(){
     by('patterns').append(box);}
   by('pattern-status').textContent=list.length?'':'該当するレビュー済みパターンはありません。「その他」で作成できます。';
 }
-function addDraft(pattern){
+function addDraft(pattern,saved){
   if(drafts.length>=100){by('pattern-status').textContent='改善案は100件までです。';return;}
-  const target=by('target').value;
+  const target=saved?.targetKey||by('target').value;
   const box=el('article');box.className='work-draft';
   const heading=el('h3',pattern?.text.title||'自由入力の改善案');box.append(heading);
   const targetLabel=context.targets.find(t=>t.key===target)?.label||target;
@@ -90,14 +90,20 @@ function addDraft(pattern){
   const monthly=field(cost,'概算ランニング（円/月）','number','');
   const tax=selectField(cost,'税区分',[['EXCLUDING_TAX','税別'],['INCLUDING_TAX','税込']],'EXCLUDING_TAX');
   const basis=field(box,'算定条件・確認事項（任意）','textarea','',{rows:2});
-  const d={id:next++,target,patternRef:pattern?{id:pattern.id,revision:pattern.revision}:null,area,lens,timing,fields,why,initial,monthly,tax,basis,box};
-  drafts.push(d);addCalculator(d);
+  const d={id:saved?.id||crypto.randomUUID(),target,patternRef:pattern?{id:pattern.id,revision:pattern.revision}:null,area,lens,timing,fields,why,initial,monthly,tax,basis,box};
+  if(saved){
+    area.value=saved.area??'';lens.value=saved.lens??'';timing.value=saved.timing??'';
+    for(const key of Object.keys(fields))fields[key].value=saved.text[key];
+    why.value=saved.why;initial.value=saved.initialYen??'';monthly.value=saved.monthlyYen??'';
+    tax.value=saved.taxBasis;basis.value=saved.basis;heading.textContent=fields.title.value||'自由入力の改善案';
+  }
+  drafts.push(d);addCalculator(d,saved?.budgetLines||[]);
   box.append(button('この改善案を削除',()=>{if(window.confirm('この未保存の改善案を削除しますか？')){drafts=drafts.filter(x=>x!==d);box.remove();mark();}}));
   box.addEventListener('input',()=>{heading.textContent=fields.title.value||'自由入力の改善案';mark();});
   box.addEventListener('change',mark);
-  by('drafts').append(box);mark();fields.title.focus();
+  by('drafts').append(box);mark();if(!saved)fields.title.focus();
 }
-function addCalculator(d){
+function addCalculator(d,savedLines){
   const details=el('details');details.append(el('summary','簡易見積もりで費用を計算する'));
   const group=selectField(details,'費用分類',context.budgetCatalog.map(g=>[g.id,g.label]),context.budgetCatalog[0]?.id||'');
   const item=selectField(details,'費用項目',[],'');
@@ -105,15 +111,16 @@ function addCalculator(d){
   group.addEventListener('change',refresh);refresh();
   const lineArea=el('div'),result=el('p'),rows=[];let rev=0,computed=null,busy=false;
   const invalidate=()=>{rev++;computed=null;apply.disabled=true;result.textContent='未集計';};
-  function add(i){
+  function add(i,saved){
     if(rows.length>=200){result.textContent='費用項目は200件までです。';return;}
     const row=el('div');row.className='work-cost-row';
     const name=field(row,'項目名','text',i?.name||'');
     const initial=field(row,'初期（円）','number','');
     const monthly=field(row,'月額（円）','number','');
-    const line={id:'line-'+next++,catalogId:i?.id??null,name,initial,monthly};
-    rows.push(line);row.append(button('削除',()=>{rows.splice(rows.indexOf(line),1);row.remove();invalidate();}));
-    lineArea.append(row);invalidate();
+    const line={id:saved?.id||crypto.randomUUID(),catalogId:saved?saved.catalogId:i?.id??null,name,initial,monthly};
+    if(saved){name.value=saved.name;initial.value=saved.initialYen??'';monthly.value=saved.monthlyYen??'';}
+    rows.push(line);row.append(button('削除',()=>{rows.splice(rows.indexOf(line),1);row.remove();invalidate();mark();}));
+    lineArea.append(row);invalidate();mark();
   }
   const actions=el('div');actions.className='work-actions';
   actions.append(button('追加',()=>add(context.budgetCatalog.flatMap(g=>g.items).find(x=>x.id===item.value))),button('その他',()=>add(null)));
@@ -137,6 +144,8 @@ function addCalculator(d){
   });apply.disabled=true;
   details.append(calc,apply);lineArea.addEventListener('input',invalidate);d.tax.addEventListener('change',invalidate);
   d.box.append(details);
+  d.budgetRows=rows;
+  for(const saved of savedLines)add(null,saved);
 }
 function renderPlan(){
   by('plan').replaceChildren();
@@ -154,6 +163,47 @@ function renderPlan(){
     by('plan').append(box);
   }
 }
+function snapshot(){
+  return {
+    links:themeRows.filter(r=>r.select.value).map(r=>({preparationItemId:r.id,targetKey:r.select.value})),
+    options:drafts.map(d=>({id:d.id,targetKey:d.target,patternRef:d.patternRef,area:d.area.value||null,lens:d.lens.value||null,
+      timing:d.timing.value||null,text:Object.fromEntries(Object.entries(d.fields).map(([k,v])=>[k,v.value])),
+      why:d.why.value,initialYen:numberOrNull(d.initial),monthlyYen:numberOrNull(d.monthly),taxBasis:d.tax.value,basis:d.basis.value,
+      budgetLines:d.budgetRows.map(r=>({id:r.id,catalogId:r.catalogId,name:r.name.value,initialYen:numberOrNull(r.initial),monthlyYen:numberOrNull(r.monthly)}))}))
+  };
+}
+async function restore(){
+  const data=await request(path()+'/draft');
+  if(!data.saved)return;
+  const saved=data.saved;
+  if(saved.selectionId!==context.selection.id||saved.selectionVersion!==context.selection.version)throw Error('WORKSPACE_SOURCE_STALE');
+  for(const link of saved.snapshot.draft.links){
+    const row=themeRows.find(r=>r.id===link.preparationItemId);
+    if(!row)throw Error('WORKSPACE_SOURCE_STALE');
+    row.select.value=link.targetKey;
+  }
+  for(const option of saved.snapshot.draft.options){
+    const pattern=option.patternRef?saved.snapshot.patterns.find(p=>p.id===option.patternRef.id&&p.revision===option.patternRef.revision):null;
+    if(option.patternRef&&!pattern)throw Error('WORKSPACE_INTEGRITY_MISMATCH');
+    addDraft(pattern,option);
+  }
+  version=saved.version;dirty=false;
+  by('save-status').textContent='保存済み v'+version;
+}
+async function save(){
+  if(!context?.persistenceEnabled||saving)return;
+  saving=true;by('save').disabled=true;
+  const sequence=editSequence;by('save-status').textContent='保存中';
+  try{
+    const payload={selectionId:context.selection.id,selectionVersion:context.selection.version,expectedVersion:version,draft:snapshot()};
+    const result=await request(path()+'/draft',{method:'POST',headers:{'Content-Type':'application/json','X-Assessment-Workspace':'1'},body:JSON.stringify(payload)});
+    version=result.saved.version;
+    if(sequence===editSequence)dirty=false;
+    by('save-status').textContent='保存済み v'+version+(dirty?'（保存後の未保存変更あり）':'');
+  }catch(e){by('save-status').textContent='保存できません：'+e.message+'。入力内容は保持しています。';}
+  finally{saving=false;by('save').disabled=false;}
+}
+by('save').addEventListener('click',save);
 by('organize').addEventListener('click',organize);
 for(const id of ['target','area','lens'])by(id).addEventListener('change',renderPatterns);
 by('other').addEventListener('click',()=>addDraft(null));
@@ -165,7 +215,9 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     setOptions(by('target'),context.targets.map(t=>[t.key,t.label]));
     setOptions(by('area'),[['','すべて'],...Object.entries(areaLabels)]);
     setOptions(by('lens'),[['','すべて'],...Object.entries(lensLabels)]);
-    renderSources();renderPatterns();renderPlan();by('workspace').hidden=false;
-    by('status').textContent='準備情報 v'+context.selection.version+'｜内部検討用・未保存';
+    renderSources();
+    if(context.persistenceEnabled){await restore();by('save').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';}
+    renderPatterns();renderPlan();by('workspace').hidden=false;
+    by('status').textContent='準備情報 v'+context.selection.version+'｜内部検討用'+(context.persistenceEnabled?'':'・未保存');
   }catch(e){by('status').textContent='改善設計を開始できません：'+e.message;}
 })();
