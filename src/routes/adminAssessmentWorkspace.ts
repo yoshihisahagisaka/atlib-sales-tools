@@ -6,6 +6,7 @@ import { getBudgetCatalog } from '../domain/paidAssessmentBudget';
 import { PaidAssessmentPreparationSelectionError, type PaidAssessmentPreparationSelectionRepo } from '../services/paidAssessmentPreparationSelectionRepo';
 import type { AssessmentWorkMasterStore } from '../services/assessmentWorkMasterRepo';
 
+import {annualBudgetPreviewSchema,buildAnnualBudgetPreview} from '../domain/paidAssessmentAnnualBudgetPreview';
 import {workspaceWriteSchema} from '../domain/paidAssessmentWorkspaceDraft';
 import {WorkspaceDraftError,type WorkspaceDraftStore} from '../services/assessmentWorkspaceDraftRepo';
 
@@ -71,6 +72,22 @@ export function createAdminAssessmentWorkspaceRouter(
     if(!id.success||!body.success){res.status(400).json({error:'INVALID_WORKSPACE'});return;}
     try{res.json({saved:await drafts.save(id.data,req.staffEmail!,body.data)});}
     catch(error){reply(res,error);}
+  });
+  // Human-entered preview; it never persists data or claims evidence-backed approval.
+  router.post('/:caseId/annual-budget-preview',async(req,res)=>{
+    if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return;}
+    const id=caseIdSchema.safeParse(req.params.caseId);
+    const body=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      input:annualBudgetPreviewSchema}).strict().safeParse(req.body);
+    if(!id.success||!body.success){res.status(400).json({error:'INVALID_BUDGET_PREVIEW'});return;}
+    try{
+      const view=await preparation.latest(id.data,req.staffEmail!);
+      if(!view.saved||!view.preparation||view.saved.id!==body.data.selectionId||view.saved.version!==body.data.selectionVersion){
+        res.status(409).json({error:'PREPARATION_STALE'});return;
+      }
+      try{res.json({preview:buildAnnualBudgetPreview(body.data.input)});}
+      catch{res.status(400).json({error:'INVALID_BUDGET_PREVIEW'});}
+    }catch(error){reply(res,error);}
   });
   return router;
 }

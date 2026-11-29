@@ -36,8 +36,18 @@ test('workspace exposes only eligible prepared context, reviewed patterns and ex
     assert.equal(result.themes[0]!.targetKey,'IDENTITY');assert.equal(result.themes[0]!.items[0]!.state,'UNKNOWN');
     assert.equal((await post({...body,selectionVersion:1})).status,409);
     assert.equal((await post({...body,links:[{preparationItemId:'absent',targetKey:'IDENTITY'}]})).status,400);
+    const previewBody={selectionId,selectionVersion:2,input:{options:[{id:'a',timing:'EARLY',initialYen:100,monthlyYen:10,taxBasis:'EXCLUDING_TAX',basis:'synthetic'}],scenarios:[{id:'s',title:'S',sharedCostsReviewed:true,allocations:[{optionId:'a',runningMonths:[6,12,12]}]}]}};
+    const budgetPost=(payload:unknown,authorized=true)=>fetch(url+'/annual-budget-preview',{method:'POST',headers:authorized?headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    assert.equal((await budgetPost(previewBody,false)).status,401);
+    const previewResponse=await budgetPost(previewBody);assert.equal(previewResponse.status,200);
+    const previewData=await previewResponse.json() as {preview:{kind:string;scenarios:{threeYearYen:number}[]}};
+    assert.equal(previewData.preview.kind,'INTERNAL_BUDGET_PREVIEW_NOT_QUOTE');
+    assert.equal(previewData.preview.scenarios[0]!.threeYearYen,400);
+    assert.equal((await budgetPost({...previewBody,selectionVersion:1})).status,409);
+    assert.equal((await budgetPost({...previewBody,input:{...previewBody.input,scenarios:[{...previewBody.input.scenarios[0],allocations:[{optionId:'foreign',runningMonths:[6,12,12]}]}]}})).status,400);
     current={saved:null,preparation:null,agenda:null};
     assert.equal((await fetch(url+'/context',{headers})).status,409);
     assert.equal((await post(body)).status,409);
+    assert.equal((await budgetPost(previewBody)).status,409);
   }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 });
