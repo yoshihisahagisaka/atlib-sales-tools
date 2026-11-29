@@ -5,6 +5,7 @@
 <body><main class="page budget-page"><h1>概算投資予算</h1>
 <p>改善活動に必要な予算を整理します。正式な見積書ではありません。</p>
 <p id="status" role="status" aria-live="polite">読み込み中</p>
+<section class="card" id="draft-panel" hidden><h2>保存済みの見積もり</h2><label for="saved-list">自分の見積もり（最新100件）</label><select id="saved-list"></select><button id="open-draft" type="button">開く</button><button id="new-draft" type="button">新規</button><p id="draft-status" role="status" aria-live="polite"></p></section>
 <form id="budget" hidden>
 <section class="card"><div class="budget-fields">
 <div class="form-row"><label for="title">計画名</label><input id="title" value="概算投資予算" required maxlength="200"></div>
@@ -23,5 +24,5 @@
 <div>初年度概算<strong id="first">未算定</strong></div>
 <div>通年ランニング費用（12か月）<strong id="annual">未算定</strong></div></div>
 <p id="error" role="alert"></p><button class="btn" type="submit">集計する</button>
-<p>この段階の画面は計算のみです。案件への保存・複製・反映は未接続です。費用の算定前提を確認し、実施前に詳細見積を取得してください。</p></section>
+<div id="draft-actions" hidden><button type="button" id="save-draft">下書きを保存</button><button type="button" id="duplicate-draft">保存版を複製</button></div><p>費用の算定前提を確認し、実施前に詳細見積を取得してください。単独見積もりは案件に自動反映されません。</p></section>
 </form></main></body></html>

@@ -79,6 +79,7 @@ import { createAdminPaidAssessmentSourceHandoffRouter } from './routes/adminPaid
 import { createAdminAssessmentWorkMasterRouter } from './routes/adminAssessmentWorkMaster';
 import { AssessmentWorkMasterRepo } from './services/assessmentWorkMasterRepo';
 import { createAdminAssessmentBudgetRouter } from './routes/adminAssessmentBudget';
+import { AssessmentBudgetDraftRepo } from './services/assessmentBudgetDraftRepo';
 import { createAdminAssessmentWorkspaceRouter } from './routes/adminAssessmentWorkspace';
 import { AssessmentWorkspaceDraftRepo } from './services/assessmentWorkspaceDraftRepo';
 import { FreeDiagnosisDesignV2ReportPdfService } from './services/freeDiagnosisDesignV2ReportPdf';
@@ -288,7 +289,7 @@ async function main(): Promise<void> {
       createAdminAssessmentWorkMasterRouter(new AssessmentWorkMasterRepo(pool), masterEditors));
   }
   if (process.env.ASSESSMENT_WORK_BUDGET_ENABLED === 'true') {
-    app.use('/api/admin/it-management-kaizen/work-budget', ...adminAuthGate, createAdminAssessmentBudgetRouter());
+    app.use('/api/admin/it-management-kaizen/work-budget', ...adminAuthGate, createAdminAssessmentBudgetRouter(process.env.ASSESSMENT_WORK_BUDGET_DRAFT_ENABLED==='true'?new AssessmentBudgetDraftRepo(pool):undefined));
   }
   if (process.env.ASSESSMENT_WORKSPACE_ENABLED === 'true'
     && process.env.ASSESSMENT_WORK_MASTER_ENABLED === 'true'

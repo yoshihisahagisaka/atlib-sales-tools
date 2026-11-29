@@ -1,0 +1,6 @@
+# W2c2 — standalone budget draft persistence candidate
+Base #156 f5b4229f9a2289d7a6e93070f7b8abaeee3ff926; operator scoped 159/159 PASS.
+- Reuse 34-item calculation and UI. Saved input only, no stored totals; create/open/save revision/duplicate a saved version. Unchanged input returns prior version. Zero/null retained. Draft history immutable. Explicit save and unsaved-change warning.
+- Initial design decision: standalone estimates are private to normalized authenticated staff email. No customer association, sharing, or automatic case reflection. Latest 100 visible, no deletion. Existing inline Assessment calculator remains unchanged. Cross-tool import/sharing require separate authorization design.
+- API uses existing staff gate and JSON/custom-header write protection. Owner from server session only; no caller-provided owner. Version conflict and owner isolation. Separate persistence flag ASSESSMENT_WORK_BUDGET_DRAFT_ENABLED, default off.
+- SQL candidate outside migrations. No runtime grants or DB changes. R6 and actual PG16/browser/ACL verification pending. Two contract/API tests authored, not real transaction acceptance. Existing market_rates/estimates unchanged. No deploy/merge.
