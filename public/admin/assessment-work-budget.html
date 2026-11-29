@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>概算投資予算 | IT経営KAIZEN</title><link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/admin/assessment-work-budget.css"><script defer src="/admin/assessment-work-budget.js"></script></head>
+<body><main class="page budget-page"><h1>概算投資予算</h1>
+<p>改善活動に必要な予算を整理します。正式な見積書ではありません。</p>
+<p id="status" role="status" aria-live="polite">読み込み中</p>
+<form id="budget" hidden>
+<section class="card"><div class="budget-fields">
+<div class="form-row"><label for="title">計画名</label><input id="title" value="概算投資予算" required maxlength="200"></div>
+<div class="form-row"><label for="tax">税区分</label><select id="tax"><option value="EXCLUDING_TAX">税別</option><option value="INCLUDING_TAX">税込</option></select></div>
+<div class="form-row"><label for="months">初年度の月額費用発生月数（共通）</label><input id="months" type="number" min="0" max="12" step="1" placeholder="未算定"></div>
+</div><p>発生月数が項目によって異なる場合は、初年度総額は未算定のまま別途確認します。</p></section>
+<section class="card"><h2>費用項目</h2><div class="budget-add">
+<div class="form-row"><label for="group">分類</label><select id="group"></select></div>
+<div class="form-row"><label for="item">費用項目</label><select id="item"></select></div>
+<button id="add" type="button">追加</button><button id="other" type="button">＋ その他</button></div>
+<p>金額は円で手入力します。空欄は未算定、0円は費用がないと確認した場合です。</p>
+<div id="lines"></div></section>
+<section class="card"><h2>概算予算</h2><div class="budget-totals">
+<div>イニシャル費用<strong id="initial">未算定</strong><small id="initial-note"></small></div>
+<div>月額ランニング費用<strong id="monthly">未算定</strong><small id="monthly-note"></small></div>
+<div>初年度概算<strong id="first">未算定</strong></div>
+<div>通年ランニング費用（12か月）<strong id="annual">未算定</strong></div></div>
+<p id="error" role="alert"></p><button class="btn" type="submit">集計する</button>
+<p>この段階の画面は計算のみです。案件への保存・複製・反映は未接続です。費用の算定前提を確認し、実施前に詳細見積を取得してください。</p></section>
+</form></main></body></html>

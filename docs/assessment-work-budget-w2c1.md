@@ -1,0 +1,4 @@
+# W2c1 — manual budget calculator candidate
+Approved approach: git_KAIZEN #174 design v1.1 commit 227e1d1b416eb01b29028679b4eb33c4522e7a78.
+34 catalog items (no prices), initial and monthly amounts, explicit first year months, independent totals, null vs zero, no formal quote. Existing market_rates untouched.
+Staff-only preview API and UI /admin/assessment-work-budget.html; API off unless ASSESSMENT_WORK_BUDGET_ENABLED=true. No production flag change. No DB writes, browser storage, save/duplicate or case attachment in this slice. W2c2/W3 will address versioned storage, explicit reflection into ACT and annual plan, per-line cost timing and assumptions, existing evidence rules and duplicate shared expenses. Existing master referenceCost not auto-populated by this calculator. No automatic estimate source or price. W1/W2a test compile failures fixed by complete typed fixtures and loading existing request augmentation. Verification pending.
