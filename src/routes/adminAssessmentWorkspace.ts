@@ -8,6 +8,9 @@ import type { AssessmentWorkMasterStore } from '../services/assessmentWorkMaster
 
 import {annualBudgetPreviewSchema,buildAnnualBudgetPreview} from '../domain/paidAssessmentAnnualBudgetPreview';
 import {buildWorkspaceReviewPreparation} from '../domain/paidAssessmentWorkspaceReviewPreparation';
+import {buildWorkspaceInternalOutput,buildWorkspaceInternalSlides} from '../domain/paidAssessmentWorkspaceInternalOutput';
+import {renderPaidAssessmentWordDraft} from '../services/paidAssessmentWordDraft';
+import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessmentExecutiveSlidesDraft';
 import {workspaceWriteSchema} from '../domain/paidAssessmentWorkspaceDraft';
 import {WorkspaceDraftError,type WorkspaceDraftStore} from '../services/assessmentWorkspaceDraftRepo';
 
@@ -108,6 +111,42 @@ export function createAdminAssessmentWorkspaceRouter(
       }
       try{res.json({version:saved.version,review:buildWorkspaceReviewPreparation(saved.snapshot,view.preparation)});}
       catch{res.status(400).json({error:'INVALID_REVIEW_PREPARATION'});}
+    }catch(error){reply(res,error);}
+  });
+  // Exact saved revision; internal preview only, no output persistence or customer release.
+  router.post('/:caseId/internal-output',async(req,res)=>{
+    if(!drafts){res.status(404).json({error:'DRAFT_STORAGE_DISABLED'});return;}
+    if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return;}
+    if(req.get('x-assessment-workspace')!=='1'||req.get('sec-fetch-site')==='cross-site'){
+      res.status(403).json({error:'INVALID_WRITE_CONTEXT'});return;
+    }
+    const id=caseIdSchema.safeParse(req.params.caseId);
+    const body=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      expectedVersion:z.number().int().positive(),format:z.enum(['docx','pptx'])}).strict().safeParse(req.body);
+    if(!id.success||!body.success){res.status(400).json({error:'INVALID_OUTPUT_REQUEST'});return;}
+    try{
+      const view=await preparation.latest(id.data,req.staffEmail!);
+      if(!view.saved||!view.preparation||view.saved.id!==body.data.selectionId||view.saved.version!==body.data.selectionVersion){
+        res.status(409).json({error:'PREPARATION_STALE'});return;
+      }
+      const saved=await drafts.latest(id.data,req.staffEmail!);
+      if(!saved||saved.selectionId!==body.data.selectionId||saved.selectionVersion!==body.data.selectionVersion||saved.version!==body.data.expectedVersion){
+        res.status(409).json({error:'WORKSPACE_VERSION_CONFLICT'});return;
+      }
+      if(!view.customerLabel?.trim()){res.status(409).json({error:'CUSTOMER_LABEL_UNAVAILABLE'});return;}
+      let output;
+      try{
+        const source=buildWorkspaceInternalOutput(saved.snapshot,view.preparation,saved.version,view.customerLabel);
+        output=body.data.format==='docx'?await renderPaidAssessmentWordDraft(source.assessment)
+          :await renderPaidAssessmentExecutiveSlidesDraft(buildWorkspaceInternalSlides(source));
+      }catch(error){
+        if(error instanceof TypeError){res.status(422).json({error:'INTERNAL_OUTPUT_INPUT_OR_SIZE_LIMIT'});return;}
+        throw error;
+      }
+      // No subsequent save/approval or state transition. Filename is renderer-sanitized.
+      res.set('Content-Type',output.mimeType).set('Content-Disposition','attachment; filename="'+output.filename+'"')
+        .set('X-Content-Type-Options','nosniff').set('X-Assessment-Workspace-Version',String(saved.version))
+        .set('X-Assessment-Output-Status','INTERNAL_REVIEW_DRAFT').send(output.bytes);
     }catch(error){reply(res,error);}
   });
   return router;
