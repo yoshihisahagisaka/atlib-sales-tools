@@ -43,7 +43,7 @@ test('both existing real renderers generate internal drafts from saved input',as
 });
 
 test('multiple scenario output groups comparison once and keeps shared condition applicability',()=>{
-  const d=structuredClone(draft);d.options[1]!.text.title='追加整備';d.scenarios!.push({id:'second',title:'現状活用',sharedCostsReviewed:true,allocations:[{optionId:'a',runningMonths:[6,0,0]}]});
+  const d=structuredClone(draft);d.options[1]!.text={...d.options[1]!.text,title:'追加整備'};d.scenarios!.push({id:'second',title:'現状活用',sharedCostsReviewed:true,allocations:[{optionId:'a',runningMonths:[6,0,0]}]});
   const output=buildWorkspaceInternalOutput(buildWorkspaceSnapshot(d,prep,[]),prep,4,'架空企業');
   const comparison=output.assessment.sections.find(s=>s.title==='シナリオ別投資予算')!;
   const rows=output.assessment.statements.filter(s=>comparison.statementIds.includes(s.id)).map(s=>s.text).join('\n');
