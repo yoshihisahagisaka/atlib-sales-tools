@@ -29,6 +29,29 @@ async function request(url,options){const response=await fetch(url,{credentials:
 }
 function post(url,data){return request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}
 function setOptions(s,entries){s.replaceChildren();for(const [k,v] of entries)s.add(new Option(v,k));}
+let researchDataPresent=false;
+const researchProgressLabels={NOT_STARTED:'未着手',COLLECTING:'収集中',ORGANIZED:'整理済み（事実確認とは別）'};
+function researchChanged(){
+  researchDataPresent=true;dirty=true;editSequence++;
+  if(context)renderResearchContext();
+}
+function collectResearchNotes(){
+  return themeRows.map(r=>({preparationItemId:r.id,progress:r.progress.value,summary:r.summary.value,
+    referenceNote:r.referenceNote.value,gapMemo:r.gapMemo.value,nextCheck:r.nextCheck.value}))
+    .filter(n=>n.progress!=='NOT_STARTED'||[n.summary,n.referenceNote,n.gapMemo,n.nextCheck].some(v=>v!==''));
+}
+function renderResearchContext(){
+  const root=by('research-context');root.replaceChildren();
+  const rows=themeRows.filter(r=>r.select.value===by('target').value);
+  for(const r of rows){
+    const box=el('div');box.className='work-source';
+    box.append(el('strong',r.topic),el('p','収集作業：'+researchProgressLabels[r.progress.value]+' ／ 元情報：'+(stateLabels[r.state]||r.state)));
+    for(const [title,value] of [['収集内容',r.summary.value],['資料の参照先',r.referenceNote.value],['GAP検討メモ',r.gapMemo.value],['残る確認事項',r.nextCheck.value]]){
+      if(value.trim())box.append(el('p',title+'：'+value));
+    }
+    root.append(box);
+  }
+}
 function renderSources(){
   by('future').textContent='目指す未来：'+context.preparation.future.statement;
   const all=[...context.preparation.confirmed,...context.preparation.toConfirm,...context.preparation.unknownWithoutAction];
@@ -38,7 +61,15 @@ function renderSources(){
     if(item.confirmation)box.append(el('p','確認事項：'+item.confirmation.question));
     const s=selectField(box,'関連する改善対象',[['','未分類'],...context.targets.map(t=>[t.key,t.label])],'');
     s.addEventListener('change',()=>{dirty=true;editSequence++;themeSequence++;themeMap.clear();by('themes').replaceChildren();renderPatterns();});
-    themeRows.push({id:item.id,select:s});by('source-items').append(box);
+    const details=el('details');details.append(el('summary','収集・確認メモ（内部作業用）'));box.append(details);
+    const progress=selectField(details,'収集作業の進捗',Object.entries(researchProgressLabels),'NOT_STARTED');
+    const summary=field(details,'収集内容・ヒアリング要旨','textarea','',{rows:3,maxLength:4000});
+    const referenceNote=field(details,'資料名・保管場所・参照先（機密情報は入力しない）','text','',{maxLength:1000});
+    const gapMemo=field(details,'GAP・改善の検討メモ','textarea','',{rows:3,maxLength:4000});
+    const nextCheck=field(details,'残る確認事項','textarea','',{rows:2,maxLength:4000});
+    details.addEventListener('input',researchChanged);details.addEventListener('change',researchChanged);
+    themeRows.push({id:item.id,topic:item.topic,state:item.state,select:s,progress,summary,referenceNote,gapMemo,nextCheck});
+    by('source-items').append(box);
   }
   if(!all.length)by('source-items').append(el('p','選択された確認対象はありません。改善対象を手動で選択できます。'));
 }
@@ -59,6 +90,7 @@ function renderPatterns(){
   const target=by('target').value,area=by('area').value,lens=by('lens').value;
   const theme=themeMap.get(target);
   by('target-context').textContent=theme?'関連する確認対象：'+theme.items.map(i=>i.topic).join('、'):'確認対象との対応は未設定です。';
+  renderResearchContext();
   by('patterns').replaceChildren();
   const list=context.patterns.filter(p=>p.targetKey===target&&(!area||p.area===area)&&(!lens||p.lenses.includes(lens)));
   for(const p of list){const box=el('div');box.className='work-pattern';
@@ -166,6 +198,7 @@ function renderPlan(){
 function snapshot(){
   return {
     ...(scenarioDataPresent?{scenarios:collectScenarioDrafts()}:{}),
+    ...(researchDataPresent?{researchNotes:collectResearchNotes()}:{}),
     links:themeRows.filter(r=>r.select.value).map(r=>({preparationItemId:r.id,targetKey:r.select.value})),
     options:drafts.map(d=>({id:d.id,targetKey:d.target,patternRef:d.patternRef,area:d.area.value||null,lens:d.lens.value||null,
       timing:d.timing.value||null,text:Object.fromEntries(Object.entries(d.fields).map(([k,v])=>[k,v.value])),
@@ -182,6 +215,12 @@ async function restore(){
     const row=themeRows.find(r=>r.id===link.preparationItemId);
     if(!row)throw Error('WORKSPACE_SOURCE_STALE');
     row.select.value=link.targetKey;
+  }
+  researchDataPresent=Object.prototype.hasOwnProperty.call(saved.snapshot.draft,'researchNotes');
+  for(const note of saved.snapshot.draft.researchNotes||[]){
+    const row=themeRows.find(r=>r.id===note.preparationItemId);
+    if(!row)throw Error('WORKSPACE_RESEARCH_REFERENCE_MISMATCH');
+    for(const key of ['progress','summary','referenceNote','gapMemo','nextCheck'])row[key].value=note[key];
   }
   for(const option of saved.snapshot.draft.options){
     const pattern=option.patternRef?saved.snapshot.patterns.find(p=>p.id===option.patternRef.id&&p.revision===option.patternRef.revision):null;

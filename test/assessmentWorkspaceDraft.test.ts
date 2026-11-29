@@ -103,3 +103,27 @@ test('scenario persistence rejects dangling and duplicate refs and pre-start run
   assert.throws(()=>verify({...draft,scenarios:[{...scenario,allocations:[{...scenario.allocations[0]!,optionId:'foreign'}]}]}),/Unknown scenario option/);
   assert.throws(()=>verify({...draft,options:[{...draft.options[0]!,timing:'YEAR_2'}],scenarios:[scenario]}),/Running costs before planned start/);
 });
+
+test('research notes stay linked to preparation items and do not promote source states',()=>{
+  const note={preparationItemId:'item',progress:'ORGANIZED' as const,summary:'架空のヒアリング記録',
+    referenceNote:'資料A p.2',gapMemo:'管理手順を比較する',nextCheck:'対象範囲を確認'};
+  const input:WorkspaceDraft={...draft,researchNotes:[note]};
+  const before=contentHash(view.preparation);
+  const snap=buildWorkspaceSnapshot(input,view.preparation!,[pattern]);
+  assert.deepEqual(snap.draft.researchNotes,[note]);
+  assert.equal(view.preparation!.toConfirm[0]!.state,'UNKNOWN');
+  assert.equal(contentHash(view.preparation),before);
+  const detached=structuredClone(input);detached.researchNotes![0]!.summary='変更';
+  assert.notEqual(snap.draft.researchNotes![0]!.summary,detached.researchNotes![0]!.summary);
+  const legacy=buildWorkspaceSnapshot(draft,view.preparation!,[pattern]);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy.draft,'researchNotes'),false);
+  assert.equal(contentHash(legacy),contentHash(buildWorkspaceSnapshot(JSON.parse(JSON.stringify(legacy.draft)),view.preparation!,[],legacy.patterns)));
+});
+test('reject orphan or duplicate research notes and any attempted verification or authority field',()=>{
+  const note={preparationItemId:'item',progress:'COLLECTING' as const,summary:'',referenceNote:'',gapMemo:'',nextCheck:''};
+  assert.throws(()=>buildWorkspaceSnapshot({...draft,researchNotes:[{...note,preparationItemId:'foreign'}]},view.preparation!,[pattern]),/Unknown research item/);
+  assert.throws(()=>buildWorkspaceSnapshot({...draft,researchNotes:[note,note]},view.preparation!,[pattern]),/Duplicate research item/);
+  for(const forged of [{...note,state:'VERIFIED_REFERENCE'},{...note,source:{kind:'CORE_VERIFIED_REFERENCE',id:'fake',version:1}},{...note,progress:'VERIFIED'}]){
+    assert.equal(workspaceWriteSchema.safeParse({...write,draft:{...draft,researchNotes:[forged]}}).success,false);
+  }
+});
