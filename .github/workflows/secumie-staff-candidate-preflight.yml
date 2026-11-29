@@ -1,0 +1,23 @@
+name: SECU:MIE staff candidate preflight
+on:
+  pull_request:
+    branches: [feat/secumie-general-release-20261128]
+    paths:
+      - 'scripts/readiness/secumie_general_staff_production_candidate.py'
+      - 'release/secumie-general-staff-wsc-overlay/staff-risk-approval.json'
+      - '.github/workflows/secumie-staff-candidate-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install PyYAML
+      - run: python3 scripts/readiness/secumie_general_staff_production_candidate.py --self-test
