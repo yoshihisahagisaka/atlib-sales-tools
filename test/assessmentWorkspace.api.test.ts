@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import type {AddressInfo} from 'node:net';
+import '../src/middleware/staffAuth';
+import {createAdminAssessmentWorkspaceRouter} from '../src/routes/adminAssessmentWorkspace';
+import {loadWorkPatternSeed} from '../src/domain/paidAssessmentWorkTool';
+import type {PreparationSelectionView} from '../src/services/paidAssessmentPreparationSelectionRepo';
+const caseId='1a111111-1111-4111-8111-111111111111',selectionId='2a222222-2222-4222-8222-222222222222';
+test('workspace exposes only eligible prepared context, reviewed patterns and explicit source links',async()=>{
+  const source={kind:'CUSTOMER_STATEMENT' as const,id:'source',version:1};
+  const view:PreparationSelectionView={
+    saved:{id:selectionId,sourceCaseId:caseId,handoffId:'handoff',version:2,selection:{futureEntryIndex:0,candidates:[]},selectionHash:'a'.repeat(64),createdByUserId:'synthetic',createdAt:'2026-11-29T00:00:00Z'},
+    preparation:{caseId,sourceRefs:{decision:{id:'decision',version:1,contextHash:'a'.repeat(64)},report:{id:'report',version:1,contentHash:'b'.repeat(64),approvalSnapshotHash:'c'.repeat(64)}},future:{statement:'Future',source},confirmed:[],toConfirm:[{id:'item',area:'OPERATION',topic:'入退社',purpose:'確認する',state:'UNKNOWN',source,confirmation:{question:'手順はありますか'}}],unknownWithoutAction:[]},
+    agenda:null,
+  };
+  let current:PreparationSelectionView=view;
+  const seed=loadWorkPatternSeed();
+  const reviewed={...seed[0]!,status:'REVIEWED' as const};
+  const app=express();app.use(express.json());app.use((req,_res,next)=>{if(req.get('x-test-staff')==='yes')req.staffEmail='staff@example.test';next();});
+  app.use('/work',createAdminAssessmentWorkspaceRouter({latest:async(id,actor)=>{assert.equal(id,caseId);assert.equal(actor,'staff@example.test');return current;}},{list:async()=>[reviewed,...seed.slice(1)]}));
+  const server=app.listen(0,'127.0.0.1');
+  try{
+    if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
+    const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/work/'+caseId;
+    assert.equal((await fetch(url+'/context')).status,401);
+    const headers={'x-test-staff':'yes','Content-Type':'application/json'};
+    const response=await fetch(url+'/context',{headers});assert.equal(response.status,200);
+    const data=await response.json() as {kind:string;patterns:{id:string}[];preparation:PreparationSelectionView['preparation'];budgetCatalog:{items:unknown[]}[]};
+    assert.equal(data.kind,'UNSAVED_INTERNAL_WORKSPACE_PREVIEW');assert.equal(data.patterns.length,1);assert.equal(data.patterns[0]!.id,reviewed.id);
+    assert.equal(data.preparation!.toConfirm[0]!.state,'UNKNOWN');assert.equal(data.budgetCatalog.reduce((n,g)=>n+g.items.length,0),34);
+    const post=(body:unknown)=>fetch(url+'/themes',{method:'POST',headers,body:JSON.stringify(body)});
+    const body={selectionId,selectionVersion:2,links:[{preparationItemId:'item',targetKey:'IDENTITY'}]};
+    const ok=await post(body);assert.equal(ok.status,200);
+    const result=await ok.json() as {themes:{targetKey:string;items:{state:string}[]}[]};
+    assert.equal(result.themes[0]!.targetKey,'IDENTITY');assert.equal(result.themes[0]!.items[0]!.state,'UNKNOWN');
+    assert.equal((await post({...body,selectionVersion:1})).status,409);
+    assert.equal((await post({...body,links:[{preparationItemId:'absent',targetKey:'IDENTITY'}]})).status,400);
+    current={saved:null,preparation:null,agenda:null};
+    assert.equal((await fetch(url+'/context',{headers})).status,409);
+    assert.equal((await post(body)).status,409);
+  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});

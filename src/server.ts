@@ -79,6 +79,7 @@ import { createAdminPaidAssessmentSourceHandoffRouter } from './routes/adminPaid
 import { createAdminAssessmentWorkMasterRouter } from './routes/adminAssessmentWorkMaster';
 import { AssessmentWorkMasterRepo } from './services/assessmentWorkMasterRepo';
 import { createAdminAssessmentBudgetRouter } from './routes/adminAssessmentBudget';
+import { createAdminAssessmentWorkspaceRouter } from './routes/adminAssessmentWorkspace';
 import { FreeDiagnosisDesignV2ReportPdfService } from './services/freeDiagnosisDesignV2ReportPdf';
 import { MarketingInitiativeRepo } from './services/marketingInitiativeRepo';
 import { createAdminMarketingInitiativeRouter } from './routes/adminMarketingInitiative';
@@ -286,6 +287,12 @@ async function main(): Promise<void> {
   }
   if (process.env.ASSESSMENT_WORK_BUDGET_ENABLED === 'true') {
     app.use('/api/admin/it-management-kaizen/work-budget', ...adminAuthGate, createAdminAssessmentBudgetRouter());
+  }
+  if (process.env.ASSESSMENT_WORKSPACE_ENABLED === 'true'
+    && process.env.ASSESSMENT_WORK_MASTER_ENABLED === 'true'
+    && process.env.ASSESSMENT_WORK_BUDGET_ENABLED === 'true') {
+    app.use('/api/admin/it-management-kaizen/workspace', ...adminAuthGate,
+      createAdminAssessmentWorkspaceRouter(paidAssessmentPreparationSelectionRepo, new AssessmentWorkMasterRepo(pool)));
   }
   // 静的HTML側もスタッフ認証で保護する。この行は下の一般static配信より前に置くこと
   // （逆順だと未認証で/admin/*.htmlが一般static経由で読めてしまう）。
