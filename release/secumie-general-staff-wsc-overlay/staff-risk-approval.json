@@ -1,0 +1,17 @@
+{
+  "status": "OWNER_APPROVED_TIME_LIMITED",
+  "service": "sales-tools",
+  "image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936",
+  "scan": "projects/msp-zabbix/locations/asia/scans/5a45abca-6dfc-4669-801b-871ac84c77e3",
+  "observedManifestGitBlob": "132abdaad18ba69d4ea766c302ed5753b06e3efb",
+  "approvedBy": "owner chat decision: 承認します",
+  "reviewDeadline": "2026-12-05T00:00:00+09:00",
+  "monitorId": "6b0b88f4173c8191a7fe6256ea8b0229",
+  "conditions": [
+    "Only exact 44 recorded residual tuples; no new or changed blockers or available fixes",
+    "Separate from public WEB and Insight",
+    "Tagged zero-traffic candidate; authenticated acceptance before promotion",
+    "Preserve DB and previous serving revision; no migration or cleanup",
+    "Daily vendor checks; reassess upon fix, new exposure or deadline"
+  ]
+}
