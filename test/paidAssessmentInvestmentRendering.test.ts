@@ -969,3 +969,145 @@ test('renders an empty scenario plan comparison without invented values', async 
     '比較内容の準備が必要です。',
   ));
 });
+
+test('renders compact annual detail tables without losing plan information', async () => {
+  const value = multiYearFixture();
+  const before = structuredClone(value);
+  const result = await renderBoth(value);
+
+  const tables =
+    result.wordText.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? [];
+
+  const annualTables = tables.filter(
+    table => table.includes('年度別改善計画'),
+  );
+
+  assert.equal(annualTables.length, 9);
+
+  for (const table of annualTables) {
+    for (const label of [
+      '目的',
+      '主な取り組み',
+      '期待する変化',
+      '効果の確認方法',
+      '実現条件',
+      'リスク',
+      '計画を見直す条件',
+      '未確認事項',
+      '年度別投資額',
+      '算定条件',
+    ]) {
+      assert.ok(table.includes(label), `missing ${label}`);
+    }
+
+    assert.ok(table.includes('w:tblHeader'));
+  }
+
+  assert.equal(result.slides.slideCount, 13);
+
+  assert.ok(
+    (result.wordText.match(/<w:pageBreakBefore/g) ?? [])
+      .length >= 4,
+  );
+
+  assert.equal(result.word.status, 'INTERNAL_REVIEW_DRAFT');
+  assert.deepEqual(value, before);
+});
+
+test('groups each future with its own Word comparison criteria', async () => {
+  const value = multiYearFixture();
+  const assessment = value.assessment;
+  const comparison = assessment.futureComparison!;
+
+  assessment.statements = [
+    ...assessment.statements,
+    {
+      ...assessment.statements[0]!,
+      id: 'future-continuity',
+      text: '事業を安定的に継続できる会社',
+    },
+  ];
+
+  assessment.futureComparison = {
+    ...comparison,
+    criteria: [
+      ...comparison.criteria,
+      {
+        id: 'continuity',
+        futureStatementId: 'future-continuity',
+        title: '事業継続性の確保',
+        rationale: '担当者不在時にも事業を継続する',
+      },
+    ],
+    evaluations: [
+      ...comparison.evaluations,
+      ...comparison.evaluations
+        .filter(e => e.criterionId === 'efficiency')
+        .map(e => ({ ...e, criterionId: 'continuity' })),
+    ],
+  };
+
+  const result = await renderPaidAssessmentWordDraft(
+    assessment,
+  );
+
+  const document = wordXml(result.bytes);
+  const tables =
+    document.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? [];
+
+  const fitTables = tables.filter(
+    table => table.includes('未来の実現条件'),
+  );
+
+  assert.equal(fitTables.length, 2);
+  assert.ok(fitTables[0]!.includes('業務効率化'));
+  assert.ok(!fitTables[0]!.includes('事業継続性の確保'));
+  assert.ok(fitTables[1]!.includes('事業継続性の確保'));
+  assert.ok(!fitTables[1]!.includes('業務効率化'));
+
+  assert.ok(document.includes(
+    '事業を安定的に継続できる会社',
+  ));
+});
+
+test('retains every activity when annual detail contains multiple items', async () => {
+  const value = multiYearFixture();
+  const plan = value.assessment.scenarioPlans!.plans[0]!;
+
+  plan.years = plan.years.map((year, index) =>
+    index === 0
+      ? {
+          ...year,
+          activities: [
+            '第一の改善活動',
+            '第二の改善活動',
+            '第三の改善活動',
+          ],
+        }
+      : year,
+  );
+
+  const result = await renderPaidAssessmentWordDraft(
+    value.assessment,
+  );
+
+  const tables =
+    wordXml(result.bytes).match(/<w:tbl>[\s\S]*?<\/w:tbl>/g)
+    ?? [];
+
+  const target = tables.find(
+    table =>
+      table.includes('年度別改善計画') &&
+      table.includes('1年目｜現状把握'),
+  );
+
+  assert.ok(target);
+
+  for (const activity of [
+    '第一の改善活動',
+    '第二の改善活動',
+    '第三の改善活動',
+  ]) {
+    assert.ok(target.includes(activity));
+  }
+});
