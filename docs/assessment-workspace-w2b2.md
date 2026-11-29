@@ -1,0 +1,6 @@
+# W2b2 — case workspace draft persistence candidate
+Base #149 0ccf27dfa0f1554b00f901ba781908a0f361b4a3, operator scoped regression 136/136 PASS.
+- New append-only candidate table, existing preparation case lock / eligibility recheck, expectedVersion, source selection identity, hash, author, time. Unchanged input returns existing version. Stale source or conflicting edits fail closed. Recovery/reconciliation after preparation revision changes is not implemented; previous records are retained, no silent rebinding.
+- Workspace draft stores explicit theme mapping, edited texts, selected domain/lens, timing, manual costs and calculator rows. Original pattern versions are server-resolved from current reviewed master or prior saved snapshots. No promotion to FACT/ACT/customer Decision. Drafts may be incomplete.
+- UI restore/save uses explicit button and warns about unsaved changes. Save only when ASSESSMENT_WORKSPACE_DRAFT_ENABLED=true in addition to W2b1 flags. No feature flag changed in environment.
+- Candidate SQL outside migrations; no DB change, no automatic grant, R6 approval required. Master schema and workspace schema require isolated PG16 verification. New tests include pure validation and fake repository contract, not real DB/concurrency or browser acceptance. No standalone estimate save/duplicate yet. W3 integration remains.

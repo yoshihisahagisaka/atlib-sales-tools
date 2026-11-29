@@ -6,6 +6,9 @@ import { getBudgetCatalog } from '../domain/paidAssessmentBudget';
 import { PaidAssessmentPreparationSelectionError, type PaidAssessmentPreparationSelectionRepo } from '../services/paidAssessmentPreparationSelectionRepo';
 import type { AssessmentWorkMasterStore } from '../services/assessmentWorkMasterRepo';
 
+import {workspaceWriteSchema} from '../domain/paidAssessmentWorkspaceDraft';
+import {WorkspaceDraftError,type WorkspaceDraftStore} from '../services/assessmentWorkspaceDraftRepo';
+
 const caseIdSchema=z.string().uuid();
 const themesSchema=z.object({
   selectionId:z.string().uuid(), selectionVersion:z.number().int().positive(),
@@ -15,6 +18,7 @@ const themesSchema=z.object({
 export function createAdminAssessmentWorkspaceRouter(
   preparation:Pick<PaidAssessmentPreparationSelectionRepo,'latest'>,
   master:Pick<AssessmentWorkMasterStore,'list'>,
+  drafts?:WorkspaceDraftStore,
 ){
   const router=Router();
   router.use((req,res,next)=>{
@@ -23,7 +27,7 @@ export function createAdminAssessmentWorkspaceRouter(
     next();
   });
   function reply(res:Response,error:unknown){
-    if(error instanceof PaidAssessmentPreparationSelectionError){res.status(error.status).json({error:error.code});return;}
+    if(error instanceof PaidAssessmentPreparationSelectionError||error instanceof WorkspaceDraftError){res.status(error.status).json({error:error.code});return;}
     res.status(503).json({error:'WORKSPACE_UNAVAILABLE'});
   }
   router.get('/:caseId/context',async(req,res)=>{
@@ -34,7 +38,7 @@ export function createAdminAssessmentWorkspaceRouter(
       if(!view.saved||!view.preparation){res.status(409).json({error:'PREPARATION_REQUIRED'});return;}
       const patterns=(await master.list()).filter(p=>p.active&&p.status==='REVIEWED');
       res.json({kind:'UNSAVED_INTERNAL_WORKSPACE_PREVIEW',selection:{id:view.saved.id,version:view.saved.version},
-        preparation:view.preparation,targets:workTargets,patterns,budgetCatalog:getBudgetCatalog()});
+        preparation:view.preparation,targets:workTargets,patterns,budgetCatalog:getBudgetCatalog(),persistenceEnabled:!!drafts});
     }catch(error){reply(res,error);}
   });
   router.post('/:caseId/themes',async(req,res)=>{
@@ -49,6 +53,24 @@ export function createAdminAssessmentWorkspaceRouter(
       try{res.json({themes:suggestWorkThemes(view.preparation,body.data.links)});}
       catch{res.status(400).json({error:'INVALID_THEME_LINK'});}
     }catch(error){reply(res,error);}
+  });
+  router.get('/:caseId/draft',async(req,res)=>{
+    if(!drafts){res.status(404).json({error:'DRAFT_STORAGE_DISABLED'});return;}
+    const id=caseIdSchema.safeParse(req.params.caseId);
+    if(!id.success){res.status(400).json({error:'INVALID_CASE_ID'});return;}
+    try{res.json({saved:await drafts.latest(id.data,req.staffEmail!)});}
+    catch(error){reply(res,error);}
+  });
+  router.post('/:caseId/draft',async(req,res)=>{
+    if(!drafts){res.status(404).json({error:'DRAFT_STORAGE_DISABLED'});return;}
+    if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return;}
+    if(req.get('x-assessment-workspace')!=='1'||req.get('sec-fetch-site')==='cross-site'){
+      res.status(403).json({error:'INVALID_WRITE_CONTEXT'});return;
+    }
+    const id=caseIdSchema.safeParse(req.params.caseId),body=workspaceWriteSchema.safeParse(req.body);
+    if(!id.success||!body.success){res.status(400).json({error:'INVALID_WORKSPACE'});return;}
+    try{res.json({saved:await drafts.save(id.data,req.staffEmail!,body.data)});}
+    catch(error){reply(res,error);}
   });
   return router;
 }
