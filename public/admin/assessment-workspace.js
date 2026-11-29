@@ -288,7 +288,7 @@ async function compareScenarios(){
     for(const label of ['シナリオ','1年目','2年目','3年目','3年間概算'])head.append(el('th',label));
     table.append(head);
     for(const s of data.preview.scenarios){
-      const tr=el('tr');tr.append(el('th',s.title));
+      const tr=el('tr');tr.append(el('th',s.title+'（'+(s.taxBasis==='INCLUDING_TAX'?'税込':s.taxBasis==='EXCLUDING_TAX'?'税別':'税区分要確認')+'）'));
       for(const y of s.years)tr.append(el('td',displayAmount(y.annual)));
       tr.append(el('td',money(s.threeYearYen)));table.append(tr);
     }
