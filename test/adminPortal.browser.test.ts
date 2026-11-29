@@ -66,10 +66,17 @@ test('admin portal is staff-only, factual, accessible, and responsive', async ({
     ['マーケティング施策管理', '/admin/marketing-initiatives.html'],
     ['IT経営KAIZEN管理', '/admin/free-diagnosis-v1.html'],
     ['業務KAIZEN管理', '/admin/business-web-consultation-leads.html'],
+    ['SECU:MIE受付管理', '/admin/secumie-general-leads.html'],
   ] as const;
   for (const [name, href] of links) {
     await expect(page.getByRole('link', { name: new RegExp(name) }).last()).toHaveAttribute('href', href);
   }
+  const secumieCard = page.locator('.service-grid .portal-card').filter({
+    has: page.getByRole('heading', { name: 'SECU:MIE', exact: true }),
+  });
+  await expect(secumieCard.getByRole('link', { name: 'SECU:MIE受付管理へ' }))
+    .toHaveAttribute('href', '/admin/secumie-general-leads.html');
+  await expect(secumieCard.getByText('サービスKPI：未連携')).toBeVisible();
 
   expect(await page.locator('body').evaluate(body => body.scrollWidth <= window.innerWidth + 1)).toBe(true);
   const headingLevels = await page.locator('h1,h2,h3').evaluateAll(nodes => nodes.map(node => Number(node.tagName.slice(1))));
@@ -86,7 +93,10 @@ test('admin portal distinguishes KPI retrieval failure from zero', async ({ cont
   await expect(page.getByText('取得できませんでした')).toBeVisible();
   await expect(page.getByText('0件', { exact: true })).toHaveCount(0);
   await expect(page.getByText('表示可能な共通KPIはまだありません')).toBeVisible();
-  await expect(page.getByText('サービスKPI：未連携')).toBeVisible();
+  const businessCard = page.locator('.service-grid .portal-card').filter({
+    has: page.getByRole('heading', { name: '業務KAIZEN', exact: true }),
+  });
+  await expect(businessCard.getByText('サービスKPI：未連携')).toBeVisible();
 });
 
 test('admin portal rejects numeric values unless service and metric are both available', async ({ context, page }) => {
