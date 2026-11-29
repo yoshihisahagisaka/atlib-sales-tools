@@ -47,7 +47,7 @@ test('cost preserves zero separately from null and rejects unsupported ranges',(
   assert.throws(()=>copyReferenceCost({...backed,initialYen:{min:10,max:1}}),/Invalid/);
 });
 test('themes preserve unknown and use only explicit item references',()=>{
-  const preparation={confirmed:[],toConfirm:[{id:'q',area:'OPERATION',topic:'example',purpose:'check',state:'UNKNOWN',source:{kind:'CUSTOMER_STATEMENT',id:'s',version:1}}],unknownWithoutAction:[]} as PreparationOutput;
+  const preparation: PreparationOutput={caseId:'case',sourceRefs:{decision:{id:'decision',version:1,contextHash:'a'.repeat(64)},report:{id:'report',version:1,contentHash:'b'.repeat(64),approvalSnapshotHash:'c'.repeat(64)}},future:{statement:'future',source:{kind:'CUSTOMER_STATEMENT',id:'future',version:1}},confirmed:[],toConfirm:[{id:'q',area:'OPERATION',topic:'example',purpose:'check',state:'UNKNOWN',source:{kind:'CUSTOMER_STATEMENT',id:'s',version:1}}],unknownWithoutAction:[]};
   const links=[{preparationItemId:'q',targetKey:'IDENTITY'}];
   const result=suggestWorkThemes(preparation,links);
   assert.equal(result[0]!.items[0]!.state,'UNKNOWN');
@@ -55,8 +55,20 @@ test('themes preserve unknown and use only explicit item references',()=>{
   assert.throws(()=>suggestWorkThemes(preparation,[{preparationItemId:'missing',targetKey:'IDENTITY'}]),/Unknown/);
 });
 function fixture(){
-  const options={options:[{id:'a',title:'A',state:'BLOCKED_BY_GAP_EVIDENCE'},{id:'b',title:'B',state:'REVIEWABLE'},{id:'c',title:'C',state:'NEEDS_CONFIRMATION'}]} as ActOptionReviewResult;
-  const scenario={id:'scenario',optionIds:['a','b','c'],state:'BLOCKED_BY_OPTION_EVIDENCE'} as ManagementScenarioReview['scenarios'][number];
+  const source={kind:'CUSTOMER_STATEMENT' as const,id:'future',version:1};
+  const common={description:'activity',why:'reason',area:'OPERATION' as const,lenses:['STANDARDIZE' as const],
+    future:{statement:'future',source},gapIds:['gap'],rootCauseHypothesisIds:[],
+    expectedChange:{statement:'change',verificationApproach:'measure'},assumptions:[],dependencies:[],
+    risks:[],actorCandidates:['CUSTOMER' as const],reviewReasons:[]};
+  const options:ActOptionReviewResult={options:[
+    {...common,id:'a',title:'A',state:'BLOCKED_BY_GAP_EVIDENCE'},
+    {...common,id:'b',title:'B',state:'REVIEWABLE'},
+    {...common,id:'c',title:'C',state:'NEEDS_CONFIRMATION'}],
+    counts:{BLOCKED_BY_GAP_EVIDENCE:1,REVIEWABLE:1,NEEDS_CONFIRMATION:1}};
+  const scenario:ManagementScenarioReview['scenarios'][number]={id:'scenario',title:'Scenario',
+    managementPriority:{statement:'priority',source},rationale:'reason',optionIds:['a','b','c'],
+    expectedDirection:'change',tradeoffs:[],risks:[],assumptions:[],investmentCharacter:'NOT_ASSESSED',
+    state:'BLOCKED_BY_OPTION_EVIDENCE',reviewReasons:[]};
   return {options,scenario};
 }
 test('early is in year one and unassigned is explicit; no change to review state',()=>{
