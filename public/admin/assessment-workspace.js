@@ -19,7 +19,7 @@ function field(parent,label,type,value='',options={}){
   if(options.maxLength)input.maxLength=options.maxLength;
   wrap.append(input);parent.append(wrap);return input;
 }
-function selectField(parent,label,entries,value){const w=el('label',label);const s=select(entries,value);w.append(s);parent.append(w);return s;}
+function selectField(parent,label,entries,value){const w=el('label',label);const s=select(entries,value);s.setAttribute('aria-label',label);w.append(s);parent.append(w);return s;}
 function mark(){dirty=true;editSequence++;renderPlan();}
 function money(v){return v===null?'未算定':v.toLocaleString('ja-JP')+'円';}
 function numberOrNull(input){if(input.value==='')return null;const n=Number(input.value);if(!Number.isSafeInteger(n)||n<0)throw Error('金額は0以上の整数で入力してください。');return n;}
