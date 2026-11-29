@@ -20,7 +20,7 @@ function field(parent,label,type,value='',options={}){
   wrap.append(input);parent.append(wrap);return input;
 }
 function selectField(parent,label,entries,value){const w=el('label',label);const s=select(entries,value);s.setAttribute('aria-label',label);w.append(s);parent.append(w);return s;}
-function mark(){dirty=true;editSequence++;renderPlan();syncScenarioOptions();invalidateComparison(true);}
+function mark(){dirty=true;editSequence++;renderPlan();syncScenarioOptions();invalidateComparison(true);invalidateReview();}
 function money(v){return v===null?'未算定':v.toLocaleString('ja-JP')+'円';}
 function numberOrNull(input){if(input.value==='')return null;const n=Number(input.value);if(!Number.isSafeInteger(n)||n<0)throw Error('金額は0以上の整数で入力してください。');return n;}
 async function request(url,options){const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...options});
@@ -32,7 +32,7 @@ function setOptions(s,entries){s.replaceChildren();for(const [k,v] of entries)s.
 let researchDataPresent=false;
 const researchProgressLabels={NOT_STARTED:'未着手',COLLECTING:'収集中',ORGANIZED:'整理済み（事実確認とは別）'};
 function researchChanged(){
-  researchDataPresent=true;dirty=true;editSequence++;
+  researchDataPresent=true;dirty=true;editSequence++;invalidateReview();
   if(context)renderResearchContext();
 }
 function collectResearchNotes(){
@@ -60,7 +60,7 @@ function renderSources(){
     box.append(el('strong',item.topic),el('p',(stateLabels[item.state]||item.state)+' / '+(areaLabels[item.area]||item.area)),el('p',item.purpose));
     if(item.confirmation)box.append(el('p','確認事項：'+item.confirmation.question));
     const s=selectField(box,'関連する改善対象',[['','未分類'],...context.targets.map(t=>[t.key,t.label])],'');
-    s.addEventListener('change',()=>{dirty=true;editSequence++;themeSequence++;themeMap.clear();by('themes').replaceChildren();renderPatterns();});
+    s.addEventListener('change',()=>{dirty=true;editSequence++;invalidateReview();themeSequence++;themeMap.clear();by('themes').replaceChildren();renderPatterns();});
     const details=el('details');details.append(el('summary','収集・確認メモ（内部作業用）'));box.append(details);
     const progress=selectField(details,'収集作業の進捗',Object.entries(researchProgressLabels),'NOT_STARTED');
     const summary=field(details,'収集内容・ヒアリング要旨','textarea','',{rows:3,maxLength:4000});
@@ -129,7 +129,7 @@ function addDraft(pattern,saved){
     why.value=saved.why;initial.value=saved.initialYen??'';monthly.value=saved.monthlyYen??'';
     tax.value=saved.taxBasis;basis.value=saved.basis;heading.textContent=fields.title.value||'自由入力の改善案';
   }
-  drafts.push(d);addCalculator(d,saved?.budgetLines||[]);
+  drafts.push(d);addCalculator(d,saved?.budgetLines||[]);addOptionAnalysis(d);
   box.append(button('この改善案を削除',()=>{if(window.confirm('この未保存の改善案を削除しますか？')){drafts=drafts.filter(x=>x!==d);box.remove();mark();}}));
   box.addEventListener('input',()=>{heading.textContent=fields.title.value||'自由入力の改善案';mark();});
   box.addEventListener('change',mark);
@@ -199,6 +199,7 @@ function snapshot(){
   return {
     ...(scenarioDataPresent?{scenarios:collectScenarioDrafts()}:{}),
     ...(researchDataPresent?{researchNotes:collectResearchNotes()}:{}),
+    ...(analysisDataPresent?{analysis:collectAnalysis()}:{}),
     links:themeRows.filter(r=>r.select.value).map(r=>({preparationItemId:r.id,targetKey:r.select.value})),
     options:drafts.map(d=>({id:d.id,targetKey:d.target,patternRef:d.patternRef,area:d.area.value||null,lens:d.lens.value||null,
       timing:d.timing.value||null,text:Object.fromEntries(Object.entries(d.fields).map(([k,v])=>[k,v.value])),
@@ -230,6 +231,7 @@ async function restore(){
   if(saved.snapshot.draft.links.length)await organize();
   scenarioDataPresent=Object.prototype.hasOwnProperty.call(saved.snapshot.draft,'scenarios');
   for(const scenario of saved.snapshot.draft.scenarios||[])addScenario(scenario);
+  restoreAnalysis(saved.snapshot.draft.analysis);
   version=saved.version;dirty=false;
   by('save-status').textContent='保存済み v'+version;
 }
@@ -258,7 +260,7 @@ const issueText={
   MIXED_TAX_BASIS:'税区分が混在しているため集計不可',
   SHARED_COSTS_UNCONFIRMED:'共通費用の重複確認が必要'
 };
-function scenarioChanged(){scenarioDataPresent=true;dirty=true;editSequence++;invalidateComparison();}
+function scenarioChanged(){scenarioDataPresent=true;dirty=true;editSequence++;invalidateComparison();invalidateReview();}
 function invalidateComparison(resetShared=false){
   scenarioRevision++;
   if(resetShared)for(const s of scenarioCards)s.shared.checked=false;
@@ -299,7 +301,7 @@ function addScenario(saved=null){
   const label=el('label'),shared=el('input');shared.type='checkbox';shared.style.width='auto';shared.style.display='inline-block';
   label.append(shared,document.createTextNode(' 共通費用の重複計上がないことを確認した'));box.append(label);
   const s={id:saved?.id||crypto.randomUUID(),box,title,list,shared,rows:new Map()};
-  scenarioCards.push(s);
+  scenarioCards.push(s);addScenarioAnalysis(s);
   box.append(button('シナリオを削除',()=>{scenarioCards.splice(scenarioCards.indexOf(s),1);box.remove();scenarioChanged();}));
   title.addEventListener('input',scenarioChanged);shared.addEventListener('change',scenarioChanged);
   by('budget-scenarios').append(box);syncScenarioOptions();
@@ -353,6 +355,89 @@ async function compareScenarios(){
 by('scenario-add').addEventListener('click',()=>addScenario());
 by('scenario-calculate').addEventListener('click',compareScenarios);
 
+
+let analysisDataPresent=false,reviewSequence=0,reviewBusy=false;
+function invalidateReview(){
+  reviewSequence++;by('review-results').replaceChildren();
+  by('review-status').textContent='入力変更後は保存してから確認してください。';
+}
+function analysisChanged(){analysisDataPresent=true;dirty=true;editSequence++;invalidateReview();}
+function addOptionAnalysis(d){
+  const detail=el('details');detail.append(el('summary','審査準備：関連調査・原因仮説'));
+  detail.append(el('p','関連する調査対象を明示的に選択します。選択によって確認済み事実にはなりません。'));
+  const checks=new Map();
+  for(const row of themeRows){
+    const label=el('label'),check=el('input');check.type='checkbox';check.style.width='auto';check.style.display='inline-block';
+    label.append(check,document.createTextNode(' '+row.topic+'（'+(stateLabels[row.state]||row.state)+'）'));detail.append(label);checks.set(row.id,check);
+  }
+  const causeHypothesis=field(detail,'原因仮説（未検証）','textarea','',{rows:2,maxLength:4000});
+  const remainingAssumptions=field(detail,'残る前提・不明点','textarea','',{rows:2,maxLength:4000});
+  detail.addEventListener('input',analysisChanged);detail.addEventListener('change',analysisChanged);
+  d.analysis={checks,causeHypothesis,remainingAssumptions};d.box.append(detail);
+}
+function addScenarioAnalysis(s){
+  const detail=el('details');detail.append(el('summary','経営方針・年度別の到達状態'));
+  const fields={};
+  for(const [key,label] of [['priority','重視する経営方針'],['rationale','このシナリオを選ぶ理由'],['expectedDirection','期待する変化'],['tradeoffs','制約・トレードオフ']])
+    fields[key]=field(detail,label,'textarea','',{rows:2,maxLength:4000});
+  const years=[1,2,3].map(n=>{
+    const section=el('div');section.className='work-source';section.append(el('strong',n+'年目'));detail.append(section);
+    return {theme:field(section,'年度テーマ','text','',{maxLength:200}),
+      expectedState:field(section,'目指す到達状態','textarea','',{rows:2,maxLength:4000}),
+      reassessment:field(section,'次年度への確認・再判断事項','textarea','',{rows:2,maxLength:4000})};
+  });
+  detail.addEventListener('input',analysisChanged);detail.addEventListener('change',analysisChanged);
+  s.analysis={fields,years};s.box.append(detail);
+}
+const fieldValues=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]));
+function collectAnalysis(){
+  return {options:drafts.map(d=>({optionId:d.id,preparationItemIds:[...d.analysis.checks].filter(([,c])=>c.checked).map(([id])=>id),
+    causeHypothesis:d.analysis.causeHypothesis.value,remainingAssumptions:d.analysis.remainingAssumptions.value}))
+    .filter(o=>o.preparationItemIds.length||o.causeHypothesis||o.remainingAssumptions),
+    scenarios:scenarioCards.map(s=>({scenarioId:s.id,...fieldValues(s.analysis.fields),years:s.analysis.years.map(fieldValues)}))
+      .filter(s=>[s.priority,s.rationale,s.expectedDirection,s.tradeoffs,...s.years.flatMap(y=>Object.values(y))].some(v=>v!==''))};
+}
+function restoreAnalysis(input){
+  analysisDataPresent=input!==undefined;
+  if(!input)return;
+  for(const o of input.options){
+    const d=drafts.find(d=>d.id===o.optionId);if(!d)throw Error('WORKSPACE_ANALYSIS_REFERENCE_MISMATCH');
+    for(const id of o.preparationItemIds){const check=d.analysis.checks.get(id);if(!check)throw Error('WORKSPACE_ANALYSIS_REFERENCE_MISMATCH');check.checked=true;}
+    d.analysis.causeHypothesis.value=o.causeHypothesis;d.analysis.remainingAssumptions.value=o.remainingAssumptions;
+  }
+  for(const a of input.scenarios){
+    const s=scenarioCards.find(s=>s.id===a.scenarioId);if(!s)throw Error('WORKSPACE_ANALYSIS_REFERENCE_MISMATCH');
+    for(const key of Object.keys(s.analysis.fields))s.analysis.fields[key].value=a[key];
+    s.analysis.years.forEach((y,i)=>{for(const k of Object.keys(y))y[k].value=a.years[i][k];});
+  }
+}
+const reviewLabels={CLASSIFICATION_REQUIRED:'改善領域・視点が未設定',OPTION_TEXT_REQUIRED:'改善案・採用理由・効果確認方法を入力',TIMING_REQUIRED:'着手時期が未設定',
+  SOURCE_LINK_REQUIRED:'関連調査を選択',RESEARCH_MEMO_REQUIRED:'収集内容・GAPメモを入力',EVIDENCE_REVIEW_REQUIRED:'根拠の確認が必要',
+  SCENARIO_SELECTION_REQUIRED:'シナリオ名・改善案を選択',SCENARIO_TEXT_REQUIRED:'経営方針・理由・期待する変化を入力',
+  ANNUAL_TEXT_REQUIRED:'年度別テーマ・到達状態・再判断事項を入力',ACT_REVIEW_REQUIRED:'改善案の審査が未完了'};
+async function checkReview(){
+  if(reviewBusy)return;
+  if(!context?.persistenceEnabled||!version||dirty||saving){by('review-status').textContent='先に下書きを保存してください。';return;}
+  const seq=++reviewSequence,requestedVersion=version;
+  reviewBusy=true;by('review-check').disabled=true;by('review-results').replaceChildren();by('review-status').textContent='確認中';
+  try{
+    const data=await post(path()+'/review-preparation',{selectionId:context.selection.id,selectionVersion:context.selection.version,expectedVersion:requestedVersion});
+    if(seq!==reviewSequence||dirty||version!==requestedVersion)return;
+    const root=by('review-results');
+    for(const [title,entries] of [['改善案',data.review.options],['シナリオ',data.review.scenarios]]){
+      root.append(el('h3',title));if(!entries.length)root.append(el('p','未作成'));
+      for(const item of entries){
+        const section=el('div');section.className='work-source';section.append(el('strong',item.title||'名称未入力'));
+        if(item.reviewState)section.append(el('p',item.reviewState==='BLOCKED_BY_GAP_EVIDENCE'?'根拠不足のため審査未完了':'審査準備中'));
+        const ul=el('ul');for(const key of item.issues)ul.append(el('li',reviewLabels[key]||key));section.append(ul);root.append(section);
+      }
+    }
+    by('review-status').textContent='保存版 v'+data.version+'｜内部審査準備・顧客提出不可';
+  }catch(e){if(seq===reviewSequence)by('review-status').textContent='確認できません：'+e.message;}
+  finally{reviewBusy=false;by('review-check').disabled=false;}
+}
+by('review-check').addEventListener('click',checkReview);
+
 by('save').addEventListener('click',save);
 by('organize').addEventListener('click',organize);
 for(const id of ['target','area','lens'])by(id).addEventListener('change',renderPatterns);
@@ -366,7 +451,7 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     setOptions(by('area'),[['','すべて'],...Object.entries(areaLabels)]);
     setOptions(by('lens'),[['','すべて'],...Object.entries(lensLabels)]);
     renderSources();
-    if(context.persistenceEnabled){await restore();by('save').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';}
+    if(context.persistenceEnabled){await restore();by('save').hidden=false;by('review-check').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';}
     renderPatterns();renderPlan();by('workspace').hidden=false;
     by('status').textContent='準備情報 v'+context.selection.version+'｜内部検討用'+(context.persistenceEnabled?'':'・未保存');
   }catch(e){by('status').textContent='改善設計を開始できません：'+e.message;}

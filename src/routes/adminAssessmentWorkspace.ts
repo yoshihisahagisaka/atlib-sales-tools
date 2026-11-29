@@ -7,6 +7,7 @@ import { PaidAssessmentPreparationSelectionError, type PaidAssessmentPreparation
 import type { AssessmentWorkMasterStore } from '../services/assessmentWorkMasterRepo';
 
 import {annualBudgetPreviewSchema,buildAnnualBudgetPreview} from '../domain/paidAssessmentAnnualBudgetPreview';
+import {buildWorkspaceReviewPreparation} from '../domain/paidAssessmentWorkspaceReviewPreparation';
 import {workspaceWriteSchema} from '../domain/paidAssessmentWorkspaceDraft';
 import {WorkspaceDraftError,type WorkspaceDraftStore} from '../services/assessmentWorkspaceDraftRepo';
 
@@ -87,6 +88,26 @@ export function createAdminAssessmentWorkspaceRouter(
       }
       try{res.json({preview:buildAnnualBudgetPreview(body.data.input)});}
       catch{res.status(400).json({error:'INVALID_BUDGET_PREVIEW'});}
+    }catch(error){reply(res,error);}
+  });
+  router.post('/:caseId/review-preparation',async(req,res)=>{
+    if(!drafts){res.status(404).json({error:'DRAFT_STORAGE_DISABLED'});return;}
+    if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return;}
+    const id=caseIdSchema.safeParse(req.params.caseId);
+    const body=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      expectedVersion:z.number().int().positive()}).strict().safeParse(req.body);
+    if(!id.success||!body.success){res.status(400).json({error:'INVALID_REVIEW_REQUEST'});return;}
+    try{
+      const view=await preparation.latest(id.data,req.staffEmail!);
+      if(!view.saved||!view.preparation||view.saved.id!==body.data.selectionId||view.saved.version!==body.data.selectionVersion){
+        res.status(409).json({error:'PREPARATION_STALE'});return;
+      }
+      const saved=await drafts.latest(id.data,req.staffEmail!);
+      if(!saved||saved.selectionId!==body.data.selectionId||saved.selectionVersion!==body.data.selectionVersion||saved.version!==body.data.expectedVersion){
+        res.status(409).json({error:'WORKSPACE_VERSION_CONFLICT'});return;
+      }
+      try{res.json({version:saved.version,review:buildWorkspaceReviewPreparation(saved.snapshot,view.preparation)});}
+      catch{res.status(400).json({error:'INVALID_REVIEW_PREPARATION'});}
     }catch(error){reply(res,error);}
   });
   return router;
