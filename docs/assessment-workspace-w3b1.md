@@ -1,0 +1,5 @@
+# W3b1 — scenario draft persistence
+Base #151 9feb0cad651e1c1dd833b2fdac9feda7629d4bf5; operator 144/144 scoped PASS. 
+- Existing workspace JSON/version/hash/table reused; optional scenarios property (no default) preserves old hash and no migration. Scenario id/title, selected option IDs, 0–12 or null months for each year, and human overlap review checkbox stored. Calculated totals are not stored or trusted. Draft title/selection may be incomplete; calculation requires nonempty title/selection.
+- Duplicate scenario/option IDs, foreign references, invalid pre-start months rejected. No new authority or promotion. Existing ACT evidence gates unchanged. UI tracks scenario edits/dirty state, restores selections and months, moves existing save button to end of workspace. Calculator remains independent.
+- No DB/flag/deploy/merge. W3b1 source tests (147 expected) and browser/PG16 rerun pending. W3b2 ACT/evidence-backed plan and document adapter, standalone estimate save/duplicate, stale-source reconciliation and final R6/production gates remain.
