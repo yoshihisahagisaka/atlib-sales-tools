@@ -1,0 +1,731 @@
+{
+  "source": {
+    "repository": "yoshihisahagisaka/git_KAIZEN",
+    "commit": "b70860c0a3984c76c2361015cb302c1f6202f452",
+    "blob": "f12191529aa6310c2650095bdfdb6cb640bcdfef"
+  },
+  "targets": [
+    {
+      "key": "ASSET",
+      "label": "IT資産・ライセンス"
+    },
+    {
+      "key": "IDENTITY",
+      "label": "アカウント・権限"
+    },
+    {
+      "key": "INFRA",
+      "label": "IT基盤"
+    },
+    {
+      "key": "SUPPORT",
+      "label": "IT運用・ヘルプデスク"
+    },
+    {
+      "key": "KNOWLEDGE",
+      "label": "情報・ナレッジ管理"
+    },
+    {
+      "key": "INTEGRATION",
+      "label": "システム連携"
+    },
+    {
+      "key": "SECURITY",
+      "label": "セキュリティ"
+    },
+    {
+      "key": "CONTINUITY",
+      "label": "事業継続"
+    },
+    {
+      "key": "ORG",
+      "label": "IT体制・役割分担"
+    },
+    {
+      "key": "INVESTMENT",
+      "label": "IT投資・コスト"
+    },
+    {
+      "key": "INFO",
+      "label": "経営情報"
+    },
+    {
+      "key": "IMPROVEMENT",
+      "label": "IT計画・継続改善"
+    }
+  ],
+  "patterns": [
+    {
+      "id": "IDENTITY-ELIMINATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "IDENTITY",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "ELIMINATE"
+      ],
+      "text": {
+        "title": "不要アカウント・権限の整理",
+        "description": "利用実態と業務上の必要性を確認し、不要になったアカウントや過剰なアクセス権限を整理する。停止・削除は承認された手順で行う。",
+        "expectedChange": "不要なアクセス経路と管理対象を減らし、管理負担と情報漏えいリスクの低減を目指す。",
+        "verificationApproach": "不要アカウント・権限の残存数、停止処理の記録、利用者への影響を確認する。",
+        "conditions": "所有者、利用状況、保持義務、依存する処理を確認する。",
+        "risks": "必要な権限の誤停止。復旧・例外手順を確保する。"
+      },
+      "investmentTargets": "台帳調査、権限見直し、停止・復旧手順",
+      "guidance": "退職者・サービスアカウント・休眠アカウントを区別。単純な最終ログイン日だけで廃止しない。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "IDENTITY-AUTOMATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "IDENTITY",
+      "area": "OPERATION",
+      "lenses": [
+        "AUTOMATE"
+      ],
+      "text": {
+        "title": "入退社・異動処理の自動化",
+        "description": "承認済みの人事情報を起点として、対応可能なシステムのアカウント作成・変更・停止を自動化し、例外は人が確認する。",
+        "expectedChange": "手作業を減らし、利用開始・権限停止の遅れや転記誤りを抑えられる状態を目指す。",
+        "verificationApproach": "処理工数、完了までの時間、失敗・例外件数を前後で比較する。",
+        "conditions": "人事情報の正本、承認、連携可否、例外・復旧手順を確認する。",
+        "risks": "誤った人事データによる一括誤処理。試行・停止・再処理手順を設ける。"
+      },
+      "investmentTargets": "連携設計・設定、試行、運用保守",
+      "guidance": "不要な登録を先に減らせないか。例外が多い業務を無理に自動化しない。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "IDENTITY-STANDARDIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "IDENTITY",
+      "area": "OPERATION",
+      "lenses": [
+        "STANDARDIZE"
+      ],
+      "text": {
+        "title": "入退社・異動手順の標準化",
+        "description": "申請から承認、アカウント準備、権限変更・停止、完了確認までの手順を整理し、担当者が共通の方法で対応できるようにする。",
+        "expectedChange": "担当者が変わっても必要な手続を漏れなく進められる状態を目指す。",
+        "verificationApproach": "手順逸脱、処理漏れ、引継ぎ可能性、処理時間を確認する。",
+        "conditions": "人事・IT・各業務の責任者、期限、例外を確認する。",
+        "risks": "実際の業務に合わない手順の形骸化。現場で試行し更新責任を決める。"
+      },
+      "investmentTargets": "手順整備、教育、申請・記録環境",
+      "guidance": "技術刷新なしで改善できるか。システムごとの例外と権限付与の根拠を明確にする。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "IDENTITY-DELEGATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "IDENTITY",
+      "area": "OPERATION",
+      "lenses": [
+        "DELEGATE"
+      ],
+      "text": {
+        "title": "アカウント定型処理の分担・委託",
+        "description": "アカウント管理のうち標準化できる定型処理を切り分け、社内の役割分担や外部支援を活用する。権限付与の判断と承認は定めた責任者が行う。",
+        "expectedChange": "社員が重要な判断や改善活動に時間を使える体制を目指す。",
+        "verificationApproach": "社内対応工数、処理品質、対応時間、委託費用を確認する。",
+        "conditions": "委託範囲、承認権限、機密性、対応時間、記録と監督を確認する。",
+        "risks": "過大な委託権限や責任の曖昧化。最小権限と記録・監督を設ける。"
+      },
+      "investmentTargets": "業務移管、委託費、教育・監督",
+      "guidance": "既存担当者・既存ベンダーも候補。委託前に手順と責任分界が整っているか。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "IDENTITY-RETAIN",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "IDENTITY",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "RETAIN"
+      ],
+      "text": {
+        "title": "既存の認証・アカウント管理基盤の活用",
+        "description": "現行の認証環境が必要な安全性・業務要件を満たす範囲では継続活用し、不足する設定や運用のみを改善する。",
+        "expectedChange": "既存投資を活かしながら、不要な移行負担・追加投資を抑えることを目指す。",
+        "verificationApproach": "必要機能の利用状況、アクセス管理の実績、保守費用・期限を確認する。",
+        "conditions": "現行機能、サポート、安全性、将来要件への適合を確認する。",
+        "risks": "重大な不足や保守終了の放置。継続の条件と見直し時期を設定する。"
+      },
+      "investmentTargets": "設定調整、既存契約・運用見直し",
+      "guidance": "現状維持は無条件の放置ではない。既存機能でGAPが解消するか、代替と比較する。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "IDENTITY-ORGANIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "IDENTITY",
+      "area": "MANAGEMENT",
+      "lenses": [
+        "ORGANIZE"
+      ],
+      "text": {
+        "title": "アカウント・権限の管理体制整備",
+        "description": "アカウントの管理責任者、権限付与・変更の基準、定期点検、例外の承認と記録を整理し、継続的に確認できる仕組みを整える。",
+        "expectedChange": "必要な人が必要な権限を持ち、経営・管理責任者が管理状況を把握できる状態を目指す。",
+        "verificationApproach": "点検実施状況、未処理例外、権限付与の承認記録を確認する。",
+        "conditions": "重要システム、責任者、確認頻度、例外対応を合意する。",
+        "risks": "点検だけ行い是正されない。是正期限・担当を明確にする。"
+      },
+      "investmentTargets": "管理ルール、台帳、点検・是正運用",
+      "guidance": "認証技術があっても管理ができているとは限らない。技術・運用の事実を別々に確認。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "ASSET-ELIMINATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "ASSET",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "ELIMINATE"
+      ],
+      "text": {
+        "title": "不要なIT資産・契約の整理",
+        "description": "機器・ソフトウェア・SaaSの利用目的と実績を確認し、不要な資産や重複契約を整理する。",
+        "expectedChange": "不要な維持費と管理対象を減らし、必要なIT資産に投資を集中できる状態を目指す。",
+        "verificationApproach": "整理前後の契約数・実支払額・業務影響を確認する。",
+        "conditions": "代替機能、契約更新・解約条件、データ保持と依存関係を確認する。",
+        "risks": "必要機能の喪失・違約金。廃止前に移行・解約条件を確認する。"
+      },
+      "investmentTargets": "資産調査、契約整理、必要なデータ移行",
+      "guidance": "削減額は請求・契約根拠から算定。未利用と不要を区別する。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "ASSET-AUTOMATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "ASSET",
+      "area": "OPERATION",
+      "lenses": [
+        "AUTOMATE"
+      ],
+      "text": {
+        "title": "IT資産・利用状況の収集自動化",
+        "description": "既存の管理機能などを活用し、対象機器・ライセンス・利用状況の情報収集を自動化する。収集できない情報は補完する。",
+        "expectedChange": "棚卸し工数を減らし、管理情報を更新しやすくする。",
+        "verificationApproach": "収集対象の網羅性、台帳との差分、棚卸し工数を確認する。",
+        "conditions": "取得可能項目、機器識別、権限、個人情報の扱いを確認する。",
+        "risks": "誤収集・未収集の見落とし。手動照合と例外管理を残す。"
+      },
+      "investmentTargets": "収集設定、管理ツール、例外対応",
+      "guidance": "新規ツールありきにしない。既存機能・必要な精度・費用を比較。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "ASSET-STANDARDIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "ASSET",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "STANDARDIZE"
+      ],
+      "text": {
+        "title": "端末・ソフトウェア構成の標準化",
+        "description": "業務用途に応じた端末構成・ソフトウェア・設定の標準を定め、調達や更新時に適用する。",
+        "expectedChange": "準備・保守を簡素化し、安定した業務環境を維持しやすくする。",
+        "verificationApproach": "構成差異、準備工数、障害・例外の記録を確認する。",
+        "conditions": "用途別要件、互換性、セキュリティ、既存資産の更新時期を確認する。",
+        "risks": "特殊業務への不適合。例外を承認し、段階的に移行する。"
+      },
+      "investmentTargets": "標準設計、設定、更新・教育",
+      "guidance": "全端末を一括交換する必要はない。用途別標準と更新周期を検討。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "ASSET-DELEGATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "ASSET",
+      "area": "OPERATION",
+      "lenses": [
+        "DELEGATE"
+      ],
+      "text": {
+        "title": "IT資産管理の定型業務の分担・委託",
+        "description": "台帳更新、端末準備、定期棚卸しなどの定型業務を整理し、適切な担当者や支援先へ分担する。",
+        "expectedChange": "社内担当者の定型作業を減らし、改善や判断に時間を使える状態を目指す。",
+        "verificationApproach": "社内工数、台帳の更新遅れ、対応品質、委託費用を確認する。",
+        "conditions": "管理責任者、作業範囲、アクセス権限、返却・廃棄手順を確認する。",
+        "risks": "責任の曖昧化・資産紛失。引渡しと照合の記録を残す。"
+      },
+      "investmentTargets": "業務移管、委託費、監督・記録",
+      "guidance": "経営の資産・契約責任を丸投げしない。既存ベンダーも比較。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "ASSET-RETAIN",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "ASSET",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "RETAIN"
+      ],
+      "text": {
+        "title": "有効な既存IT資産の継続活用",
+        "description": "業務要件・安全性を満たす既存の機器やサービスを継続利用し、必要な更新に投資を絞る。",
+        "expectedChange": "既存資産の価値を活かし、不要な刷新と移行負担を抑える。",
+        "verificationApproach": "利用実績、保守・更新期限、障害状況、費用を確認する。",
+        "conditions": "安全性、保守可否、業務適合、更新計画を確認する。",
+        "risks": "老朽化・保守終了による障害。更新判断の期限を設定する。"
+      },
+      "investmentTargets": "保守、必要な設定変更、計画的更新",
+      "guidance": "初期購入費ではなく継続費・安全性・業務影響を比較する。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "ASSET-ORGANIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "ASSET",
+      "area": "MANAGEMENT",
+      "lenses": [
+        "ORGANIZE"
+      ],
+      "text": {
+        "title": "IT資産・契約の管理基盤整備",
+        "description": "機器、ソフトウェア、契約、利用者、費用、更新期限を把握できる台帳と管理責任・更新手順を整える。",
+        "expectedChange": "経営がIT資産と費用を把握し、更新・追加投資を計画的に判断できる状態を目指す。",
+        "verificationApproach": "台帳の正確性、更新漏れ、契約期限の把握状況を確認する。",
+        "conditions": "管理対象、情報源、責任者、更新頻度を定める。",
+        "risks": "台帳の陳腐化・二重管理。正本と更新の契機を決める。"
+      },
+      "investmentTargets": "棚卸し、台帳整備、管理運用",
+      "guidance": "台帳作成だけをゴールにしない。何の判断に使うかを確認。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "SUPPORT-ELIMINATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "SUPPORT",
+      "area": "OPERATION",
+      "lenses": [
+        "ELIMINATE"
+      ],
+      "text": {
+        "title": "繰り返し問い合わせの原因解消",
+        "description": "問い合わせ履歴を整理し、同じ問題が繰り返し発生する原因を確認して、設定・手順・案内の見直しにより不要な対応を減らす。",
+        "expectedChange": "社員とIT担当者の中断時間を減らし、業務に集中できる状態を目指す。",
+        "verificationApproach": "同種問い合わせ件数、対応時間、再発状況、利用者影響を確認する。",
+        "conditions": "分類の妥当性、根拠、必要な問い合わせ窓口を確認する。",
+        "risks": "受付抑制による問題の潜在化。必要な相談経路は維持する。"
+      },
+      "investmentTargets": "履歴分析、原因対応、案内整備",
+      "guidance": "問い合わせ自体を拒むのでなく、発生原因を減らす。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "SUPPORT-AUTOMATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "SUPPORT",
+      "area": "OPERATION",
+      "lenses": [
+        "AUTOMATE"
+      ],
+      "text": {
+        "title": "問い合わせ受付・定型案内の自動化",
+        "description": "定型的な受付情報の収集、担当振分け、案内・通知を必要な範囲で自動化し、複雑な相談は担当者へつなぐ。",
+        "expectedChange": "受付・転記負担を減らし、対応漏れを抑える状態を目指す。",
+        "verificationApproach": "受付工数、振分け誤り、対応漏れ、利用者の到達状況を確認する。",
+        "conditions": "受付項目、分類・例外、個人情報、緊急時の連絡経路を確認する。",
+        "risks": "誤振分けや人に相談できない状態。手動受付・優先連絡経路を維持する。"
+      },
+      "investmentTargets": "受付・通知設定、試行、保守",
+      "guidance": "自動応答が解決なのか単なる受付なのかを区別。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "SUPPORT-STANDARDIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "SUPPORT",
+      "area": "OPERATION",
+      "lenses": [
+        "STANDARDIZE"
+      ],
+      "text": {
+        "title": "IT問い合わせ・障害対応手順の標準化",
+        "description": "受付、状況確認、対応、エスカレーション、完了記録の共通手順を整備する。",
+        "expectedChange": "担当者による対応のばらつきや引継ぎ負担を減らし、安定した支援を目指す。",
+        "verificationApproach": "対応時間、引継ぎ漏れ、手順逸脱、再問い合わせを確認する。",
+        "conditions": "対応対象、緊急度、責任者、例外、完了基準を合意する。",
+        "risks": "手順が過剰になり対応が遅れる。必要最小限の記録と緊急経路を設ける。"
+      },
+      "investmentTargets": "手順・FAQ整備、教育、記録環境",
+      "guidance": "現場で使う簡潔な型にする。障害の重要度に応じて運用を変える。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "SUPPORT-DELEGATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "SUPPORT",
+      "area": "OPERATION",
+      "lenses": [
+        "DELEGATE"
+      ],
+      "text": {
+        "title": "IT問い合わせ・定常運用の分担・委託",
+        "description": "問い合わせ一次受付、定型対応、定期作業などの担当を整理し、社内外の支援先と役割を分担する。",
+        "expectedChange": "社内担当者の中断・定常負担を減らし、経営課題に関わる改善に集中できる状態を目指す。",
+        "verificationApproach": "社内対応時間、解決・引継ぎ品質、応答時間、費用を確認する。",
+        "conditions": "対象範囲、対応時間、権限、緊急・二次対応、責任分界を定める。",
+        "risks": "委託範囲外の放置やたらい回し。例外とエスカレーションを整える。"
+      },
+      "investmentTargets": "引継ぎ、教育、委託費、運用管理",
+      "guidance": "社内対応が必要な判断と外部化可能な作業を分ける。atLIBに限定しない。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "SUPPORT-RETAIN",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "SUPPORT",
+      "area": "OPERATION",
+      "lenses": [
+        "RETAIN"
+      ],
+      "text": {
+        "title": "有効なIT支援・運用手順の維持",
+        "description": "現行の対応体制や運用手順のうち、利用者の要件を満たし安定して機能する部分を継続活用する。",
+        "expectedChange": "既存の関係性・ノウハウを活かし、不要な体制変更の負担を抑える。",
+        "verificationApproach": "対応品質、利用者からの声、運用費・引継ぎ状況を確認する。",
+        "conditions": "対応実績、契約範囲、継続性、改善必要箇所を確認する。",
+        "risks": "属人化や未解決の問題の温存。維持範囲と改善対象を分ける。"
+      },
+      "investmentTargets": "現行契約、ナレッジ維持、必要な補完",
+      "guidance": "慣れているだけで有効と判断しない。利用者価値と対応実績を確認。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "SUPPORT-ORGANIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "SUPPORT",
+      "area": "MANAGEMENT",
+      "lenses": [
+        "ORGANIZE"
+      ],
+      "text": {
+        "title": "IT運用・改善管理体制の整備",
+        "description": "問い合わせ・障害・定常作業を把握し、対応責任、優先度、改善対象と定期レビューの仕組みを整える。",
+        "expectedChange": "日々の対応だけでなく、負担の原因を把握して改善できる体制を目指す。",
+        "verificationApproach": "未完了件数、再発、対応工数、改善活動の実施状況を確認する。",
+        "conditions": "責任者、受付経路、記録方法、定期確認の目的を合意する。",
+        "risks": "記録や会議だけが増える。意思決定と改善につながる情報に絞る。"
+      },
+      "investmentTargets": "記録環境、分類、レビュー運用",
+      "guidance": "対応件数の多さだけで良否を判断しない。業務への影響を確認。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "CONTINUITY-ELIMINATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "CONTINUITY",
+      "area": "OPERATION",
+      "lenses": [
+        "ELIMINATE"
+      ],
+      "text": {
+        "title": "不要なバックアップ・重複管理の整理",
+        "description": "保護対象、保存目的、保存期間を確認し、必要な復旧能力を損なわない範囲で不要な重複処理・管理を整理する。",
+        "expectedChange": "必要なデータ保護を維持しながら運用負担と保存費用を適正化する。",
+        "verificationApproach": "保護対象の網羅性、復元結果、保存費用・作業時間を確認する。",
+        "conditions": "法令・契約・復旧要件、独立したコピー、世代管理を確認する。",
+        "risks": "必要な復旧世代・隔離コピーの喪失。復元確認と承認前に削除しない。"
+      },
+      "investmentTargets": "保護範囲調査、保存設計、運用変更",
+      "guidance": "冗長性と不要な重複を混同しない。費用削減より復旧要件を優先。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "CONTINUITY-AUTOMATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "CONTINUITY",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "AUTOMATE"
+      ],
+      "text": {
+        "title": "バックアップと実行結果通知の自動化",
+        "description": "重要データのバックアップを復旧要件に合わせて定期実行し、失敗や未実行を担当者へ通知できる仕組みを整える。",
+        "expectedChange": "実行漏れを減らし、異常に早く気付ける状態を目指す。",
+        "verificationApproach": "バックアップ実行状況、通知到達、失敗対応、復元試験結果を確認する。",
+        "conditions": "重要データ、保存先、実行頻度、復旧要件、通知担当を定める。",
+        "risks": "成功表示だけで復旧可能と誤認。復元試験と異常時対応を設ける。"
+      },
+      "investmentTargets": "バックアップ設定、保存費用、監視・保守",
+      "guidance": "既存機能を確認。自動実行と復元可能性は別の確認事項。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "CONTINUITY-STANDARDIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "CONTINUITY",
+      "area": "OPERATION",
+      "lenses": [
+        "STANDARDIZE"
+      ],
+      "text": {
+        "title": "バックアップ・復旧手順の標準化",
+        "description": "バックアップ確認、障害時の判断、復元、業務再開確認、記録の手順を整え、必要な担当者が実施できるようにする。",
+        "expectedChange": "担当者に依存せず、障害発生時に復旧へ向けた対応を進められる状態を目指す。",
+        "verificationApproach": "復元試験の成否・所要時間、手順逸脱、業務再開確認を記録する。",
+        "conditions": "復旧順序、権限、代替連絡手段、試験環境を確認する。",
+        "risks": "本番データへの誤復元。試験・本番の分離と承認手順を定める。"
+      },
+      "investmentTargets": "手順整備、教育、復元試験",
+      "guidance": "書面だけでなく実際の復元で確認。重要業務の優先順位を経営と合意。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "CONTINUITY-DELEGATE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "CONTINUITY",
+      "area": "OPERATION",
+      "lenses": [
+        "DELEGATE"
+      ],
+      "text": {
+        "title": "バックアップ運用・復旧支援の分担・委託",
+        "description": "定期確認や技術的な復旧支援を適切な支援先と分担し、社内の判断責任と緊急連絡経路を明確にする。",
+        "expectedChange": "専門性と対応体制を補い、障害時に適切な支援を受けられる状態を目指す。",
+        "verificationApproach": "確認実績、試験結果、応答時間、責任分界と費用を確認する。",
+        "conditions": "支援範囲、対応時間、アクセス権限、復旧目標、契約条件を確認する。",
+        "risks": "支援先が対応できない時間・範囲。代替連絡経路と社内責任を確保する。"
+      },
+      "investmentTargets": "引継ぎ、委託費、復旧訓練",
+      "guidance": "復旧保証と努力目標・契約範囲を区別。経営判断は外部に丸投げしない。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "CONTINUITY-RETAIN",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "CONTINUITY",
+      "area": "TECHNOLOGY",
+      "lenses": [
+        "RETAIN"
+      ],
+      "text": {
+        "title": "有効な既存バックアップ・復旧環境の活用",
+        "description": "復旧要件を満たすことを確認できた既存環境を継続活用し、必要な保護範囲・運用の不足だけを改善する。",
+        "expectedChange": "既存投資を活かしつつ、事業継続に必要な復旧能力の維持を目指す。",
+        "verificationApproach": "復元試験結果、保護範囲、保守期限、費用を確認する。",
+        "conditions": "復元可能性、隔離性、必要容量、権限、安全性、保守可否を確認する。",
+        "risks": "未検証の環境の継続。復元確認や不足対策なしに有効と判断しない。"
+      },
+      "investmentTargets": "保守、保存費、復元試験、必要な設定改善",
+      "guidance": "バックアップがあるという申告だけでは継続活用を決めない。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    },
+    {
+      "id": "CONTINUITY-ORGANIZE",
+      "revision": 1,
+      "active": true,
+      "status": "DRAFT",
+      "targetKey": "CONTINUITY",
+      "area": "MANAGEMENT",
+      "lenses": [
+        "ORGANIZE"
+      ],
+      "text": {
+        "title": "事業継続・復旧管理体制の整備",
+        "description": "重要業務、許容停止時間・データ損失の目安、復旧優先順位、責任者、連絡経路、定期試験と改善の仕組みを整理する。",
+        "expectedChange": "障害時に何を優先し、どこまで復旧を目指すかを経営として判断できる状態を目指す。",
+        "verificationApproach": "復旧要件の合意、試験結果、未解決課題と是正状況を確認する。",
+        "conditions": "経営者・業務責任者、外部依存、代替手段、実行可能性を確認する。",
+        "risks": "実現不能な復旧目標や計画の形骸化。実測結果と費用から見直す。"
+      },
+      "investmentTargets": "業務影響調査、復旧計画、訓練・見直し",
+      "guidance": "最初から特定製品を推奨しない。事業影響を基準に必要な技術と運用を考える。",
+      "referenceCost": {
+        "initialYen": null,
+        "monthlyYen": null,
+        "basis": null,
+        "taxBasis": null,
+        "source": null
+      }
+    }
+  ]
+}
