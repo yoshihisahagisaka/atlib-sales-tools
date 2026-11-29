@@ -196,6 +196,32 @@ export class PaidAssessmentPreparationSelectionRepo {
     return toView(saved, compute(handoff, report, saved.selection));
   }
 
+  // Keep the same case lock and eligibility checks as preparation saves.
+  // The callback uses this transaction's client, not another pool connection.
+  async withLockedLatest<T>(caseId:string,actorEmail:string,
+    run:(client:PoolClient,view:PreparationSelectionView)=>Promise<T>):Promise<T>{
+    const context=await this.current(caseId,actorEmail);
+    const client=await this.pool.connect();
+    try{
+      await client.query('BEGIN');
+      const lock=await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
+      if(!lock.rows[0])throw new PaidAssessmentPreparationSelectionError(404,'CASE_NOT_FOUND');
+      await this.assertCurrent(client,caseId,context.handoff);
+      const latest=await client.query<{id:string}>(
+        'SELECT id FROM paid_assessment_source_handoff_v2 WHERE source_case_id=$1 ORDER BY version DESC LIMIT 1',[caseId]);
+      if(latest.rows[0]?.id!==context.handoff.id)throw new PaidAssessmentPreparationSelectionError(409,'HANDOFF_STALE');
+      const result=await client.query<SelectionRow>(
+        `SELECT ${columns} FROM paid_assessment_preparation_selection_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[context.handoff.id]);
+      const row=result.rows[0];
+      const saved=row?decodeRow(row,context.handoff):null;
+      const view=saved?toView(saved,compute(context.handoff,context.report,saved.selection)):{saved:null,preparation:null,agenda:null};
+      const value=await run(client,view);
+      await client.query('COMMIT');
+      return value;
+    }catch(error){await client.query('ROLLBACK').catch(()=>undefined);throw error;}
+    finally{client.release();}
+  }
+
   async save(caseId: string, actorEmail: string, selection: DesignV2PreparationSelection):
     Promise<{ created: boolean; view: PreparationSelectionView }> {
     checkActor(caseId, actorEmail);
