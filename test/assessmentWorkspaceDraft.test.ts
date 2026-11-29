@@ -76,7 +76,7 @@ test('repository candidate preserves revision and rejects stale writes under sup
 
 test('legacy workspace snapshots retain their exact shape and hash without scenario defaults',()=>{
   const legacy=buildWorkspaceSnapshot(draft,view.preparation!,[pattern]);
-  assert.equal(Object.hasOwn(legacy.draft,'scenarios'),false);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy.draft,'scenarios'),false);
   const raw=JSON.parse(JSON.stringify(legacy));
   const roundTrip=buildWorkspaceSnapshot(raw.draft,view.preparation!,[],raw.patterns);
   assert.equal(contentHash(roundTrip),contentHash(legacy));
