@@ -175,6 +175,44 @@ function addCalculator(d,savedLines){
     result.textContent+='（反映済み・未保存）';
   });apply.disabled=true;
   details.append(calc,apply);lineArea.addEventListener('input',invalidate);d.tax.addEventListener('change',invalidate);
+  const transfer=el('details');transfer.append(el('summary','保存済みの単独見積もりを取り込む'));
+  const help=el('p','本人が保存した見積もりから費用明細・初期／月額合計・税区分をコピーします。発生月数はシナリオで別途設定します。元の見積もりとは連動しません。');
+  transfer.append(help);
+  const picker=selectField(transfer,'保存済み見積もり',[['','一覧を取得してください']],'');
+  const status=el('p');status.setAttribute('role','status');let entries=[],importBusy=false;
+  const load=button('保存済み一覧を取得',async()=>{
+    if(importBusy)return;
+    importBusy=true;load.disabled=true;copy.disabled=true;status.textContent='読込中';
+    try{
+      const data=await request(base+'/work-budget/drafts');
+      entries=data.drafts;setOptions(picker,[['','選択してください'],...entries.map(x=>[x.id,x.title+'（v'+x.version+'）'])]);
+      status.textContent=entries.length?'見積もりを選択してください。':'保存済みの見積もりはありません。';
+    }catch(e){entries=[];setOptions(picker,[['','取得できません']]);status.textContent='一覧を取得できません：'+e.message;}
+    finally{importBusy=false;load.disabled=false;copy.disabled=!entries.length;}
+  });
+  const copy=button('選択した見積もりを反映',async()=>{
+    const selected=entries.find(x=>x.id===picker.value);
+    if(!selected||importBusy)return;
+    importBusy=true;load.disabled=true;copy.disabled=true;
+    const sequence=editSequence;
+    try{
+      const data=await request(base+'/work-budget/drafts/'+encodeURIComponent(selected.id)+'/import-preview',{
+        method:'POST',headers:{'Content-Type':'application/json','X-Assessment-Budget':'1'},
+        body:JSON.stringify({expectedVersion:selected.version})});
+      if(sequence!==editSequence||!drafts.includes(d)){status.textContent='入力が変わりました。再実行してください。';return;}
+      const b=data.budget;
+      if(!window.confirm('費用明細・初期／月額費用・税区分・算定条件を「'+data.source.title+'」の保存版 v'+data.source.version+' で置き換えますか？ 未算定は空欄になります。'))return;
+      rows.splice(0,rows.length);lineArea.replaceChildren();
+      d.tax.value=b.taxBasis;
+      for(const row of b.lines)add(null,{...row,id:crypto.randomUUID()});
+      d.initial.value=b.initial.totalYen??'';d.monthly.value=b.monthly.totalYen??'';
+      d.basis.value='単独概算見積もり「'+data.source.title+'」からコピー（ID '+data.source.id+' / v'+data.source.version+'）。算定根拠未審査。発生月数は別途確認。';
+      invalidate();mark();status.textContent='反映しました。案件下書きを保存してください。';
+    }catch(e){status.textContent='取り込めません：'+e.message+'。現在の入力は保持されています。';}
+    finally{importBusy=false;load.disabled=false;copy.disabled=!entries.length;}
+  });copy.disabled=true;
+  transfer.append(load,copy,status);
+  details.append(transfer);
   d.box.append(details);
   d.budgetRows=rows;
   for(const saved of savedLines)add(null,saved);

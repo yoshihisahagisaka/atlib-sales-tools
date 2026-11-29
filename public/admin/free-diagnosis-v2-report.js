@@ -314,6 +314,21 @@
     hidden(byId('preparationSelection'), false);
     byId('savePreparation').disabled = false;
     prepStatus(view.saved ? '保存済みの準備選択を表示しています。' : 'Futureと必要な確認事項を選択してください。');
+    // Only expose the existing workspace after its server gate validates the saved selection.
+    if(view.saved){
+      const captured=handoff;
+      try{
+        const response=await fetch('/api/admin/it-management-kaizen/workspace/'+encodeURIComponent(caseId)+'/context',{credentials:'same-origin',cache:'no-store'});
+        if(response.ok){
+          const work=await response.json();
+          if(currentPreparationHandoff===captured&&work.selection?.id===view.saved.id&&work.selection?.version===view.saved.version){
+            const a=document.createElement('a');a.href='/admin/assessment-workspace.html?caseId='+encodeURIComponent(caseId);
+            a.className='btn';a.textContent='改善設計 Work を開く（内部検討）';
+            byId('preparationSummary').append(a);
+          }
+        }
+      }catch{} // Feature disabled/unavailable: existing preparation stays usable.
+    }
     return view;
   }
 
