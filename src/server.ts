@@ -76,6 +76,8 @@ import { createAdminFreeDiagnosisDesignV2Router } from './routes/adminFreeDiagno
 import { PaidAssessmentSourceHandoffRepo } from './services/paidAssessmentSourceHandoffRepo';
 import { PaidAssessmentPreparationSelectionRepo } from './services/paidAssessmentPreparationSelectionRepo';
 import { createAdminPaidAssessmentSourceHandoffRouter } from './routes/adminPaidAssessmentSourceHandoff';
+import { createAdminAssessmentWorkMasterRouter } from './routes/adminAssessmentWorkMaster';
+import { AssessmentWorkMasterRepo } from './services/assessmentWorkMasterRepo';
 import { FreeDiagnosisDesignV2ReportPdfService } from './services/freeDiagnosisDesignV2ReportPdf';
 import { MarketingInitiativeRepo } from './services/marketingInitiativeRepo';
 import { createAdminMarketingInitiativeRouter } from './routes/adminMarketingInitiative';
@@ -274,6 +276,13 @@ async function main(): Promise<void> {
   );
   app.use('/api/admin/it-management-kaizen/assessment-source-handoffs', ...adminAuthGate,
     createAdminPaidAssessmentSourceHandoffRouter(paidAssessmentSourceHandoffRepo, paidAssessmentPreparationSelectionRepo));
+  // Explicit opt-in: candidate DDL must be rehearsed and admitted by the shared migration/ACL gate first.
+  if (process.env.ASSESSMENT_WORK_MASTER_ENABLED === 'true') {
+    const masterEditors = new Set((process.env.ASSESSMENT_WORK_MASTER_ADMIN_EMAILS ?? '')
+      .split(',').map(value => value.trim().toLowerCase()).filter(Boolean));
+    app.use('/api/admin/it-management-kaizen/work-master', ...adminAuthGate,
+      createAdminAssessmentWorkMasterRouter(new AssessmentWorkMasterRepo(pool), masterEditors));
+  }
   // 静的HTML側もスタッフ認証で保護する。この行は下の一般static配信より前に置くこと
   // （逆順だと未認証で/admin/*.htmlが一般static経由で読めてしまう）。
   app.use('/admin', ...adminAuthGate, express.static(path.join(__dirname, '../public/admin')));
