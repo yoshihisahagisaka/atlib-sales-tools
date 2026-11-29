@@ -80,6 +80,7 @@ import { createAdminAssessmentWorkMasterRouter } from './routes/adminAssessmentW
 import { AssessmentWorkMasterRepo } from './services/assessmentWorkMasterRepo';
 import { createAdminAssessmentBudgetRouter } from './routes/adminAssessmentBudget';
 import { createAdminAssessmentWorkspaceRouter } from './routes/adminAssessmentWorkspace';
+import { AssessmentWorkspaceDraftRepo } from './services/assessmentWorkspaceDraftRepo';
 import { FreeDiagnosisDesignV2ReportPdfService } from './services/freeDiagnosisDesignV2ReportPdf';
 import { MarketingInitiativeRepo } from './services/marketingInitiativeRepo';
 import { createAdminMarketingInitiativeRouter } from './routes/adminMarketingInitiative';
@@ -171,6 +172,7 @@ async function main(): Promise<void> {
   // Staff-only WSC CSV validation sends the source once, while actual
   // diagnostics remain individual requests. Keep the larger body scope narrow.
   app.use('/api/admin/web-security-check', express.json({ limit: '2mb' }));
+  app.use('/api/admin/it-management-kaizen/workspace', express.json({ limit: '2mb' }));
   app.use(express.json());
   app.use(cookieParser());
 
@@ -291,8 +293,11 @@ async function main(): Promise<void> {
   if (process.env.ASSESSMENT_WORKSPACE_ENABLED === 'true'
     && process.env.ASSESSMENT_WORK_MASTER_ENABLED === 'true'
     && process.env.ASSESSMENT_WORK_BUDGET_ENABLED === 'true') {
+    const workMaster = new AssessmentWorkMasterRepo(pool);
+    const draftStore = process.env.ASSESSMENT_WORKSPACE_DRAFT_ENABLED === 'true'
+      ? new AssessmentWorkspaceDraftRepo(paidAssessmentPreparationSelectionRepo, workMaster) : undefined;
     app.use('/api/admin/it-management-kaizen/workspace', ...adminAuthGate,
-      createAdminAssessmentWorkspaceRouter(paidAssessmentPreparationSelectionRepo, new AssessmentWorkMasterRepo(pool)));
+      createAdminAssessmentWorkspaceRouter(paidAssessmentPreparationSelectionRepo, workMaster, draftStore));
   }
   // 静的HTML側もスタッフ認証で保護する。この行は下の一般static配信より前に置くこと
   // （逆順だと未認証で/admin/*.htmlが一般static経由で読めてしまう）。
