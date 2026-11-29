@@ -358,7 +358,7 @@ by('scenario-calculate').addEventListener('click',compareScenarios);
 
 let analysisDataPresent=false,reviewSequence=0,reviewBusy=false;
 function invalidateReview(){
-  reviewSequence++;by('review-results').replaceChildren();
+  reviewSequence++;by('review-results').replaceChildren();by('output-status').textContent='';
   by('review-status').textContent='入力変更後は保存してから確認してください。';
 }
 function analysisChanged(){analysisDataPresent=true;dirty=true;editSequence++;invalidateReview();}
@@ -437,6 +437,30 @@ async function checkReview(){
   finally{reviewBusy=false;by('review-check').disabled=false;}
 }
 by('review-check').addEventListener('click',checkReview);
+let outputBusy=false;
+async function exportInternal(format){
+  if(outputBusy)return;
+  if(!context?.persistenceEnabled||!version||dirty||saving){by('output-status').textContent='先に下書きを保存してください。';return;}
+  const requestedVersion=version,sequence=editSequence;
+  outputBusy=true;
+  by('output-word').disabled=true;by('output-slides').disabled=true;by('output-status').textContent='内部確認用ファイルを作成中';
+  try{
+    const response=await fetch(path()+'/internal-output',{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-Assessment-Workspace':'1'},
+      body:JSON.stringify({selectionId:context.selection.id,selectionVersion:context.selection.version,expectedVersion:requestedVersion,format})});
+    if(!response.ok){let reason='HTTP '+response.status;try{reason=(await response.json()).error||reason;}catch{}throw Error(reason);}
+    if(response.headers.get('X-Assessment-Output-Status')!=='INTERNAL_REVIEW_DRAFT'||response.headers.get('X-Assessment-Workspace-Version')!==String(requestedVersion))
+      throw Error('OUTPUT_VERSION_MISMATCH');
+    const blob=await response.blob();
+    if(sequence!==editSequence||dirty||version!==requestedVersion){by('output-status').textContent='入力が変わりました。保存後に再実行してください。';return;}
+    const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download='assessment-workspace-v'+requestedVersion+'.internal-draft.'+format;
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    by('output-status').textContent='保存版 v'+requestedVersion+' の内部確認用ファイルを作成しました。';
+  }catch(e){by('output-status').textContent=e.message==='INTERNAL_OUTPUT_INPUT_OR_SIZE_LIMIT'?'出力できません。文章の長さ・シナリオ数・入力内容を確認してください。':'出力できません：'+e.message;}
+  finally{outputBusy=false;by('output-word').disabled=false;by('output-slides').disabled=false;}
+}
+by('output-word').addEventListener('click',()=>exportInternal('docx'));
+by('output-slides').addEventListener('click',()=>exportInternal('pptx'));
 
 by('save').addEventListener('click',save);
 by('organize').addEventListener('click',organize);
@@ -451,7 +475,7 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     setOptions(by('area'),[['','すべて'],...Object.entries(areaLabels)]);
     setOptions(by('lens'),[['','すべて'],...Object.entries(lensLabels)]);
     renderSources();
-    if(context.persistenceEnabled){await restore();by('save').hidden=false;by('review-check').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';}
+    if(context.persistenceEnabled){await restore();by('save').hidden=false;by('review-check').hidden=false;by('output-word').hidden=false;by('output-slides').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';}
     renderPatterns();renderPlan();by('workspace').hidden=false;
     by('status').textContent='準備情報 v'+context.selection.version+'｜内部検討用'+(context.persistenceEnabled?'':'・未保存');
   }catch(e){by('status').textContent='改善設計を開始できません：'+e.message;}
