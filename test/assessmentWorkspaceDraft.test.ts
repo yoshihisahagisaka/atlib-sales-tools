@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildWorkspaceSnapshot,workspaceWriteSchema,type WorkspaceDraft,type WorkspaceWrite} from '../src/domain/paidAssessmentWorkspaceDraft';
+import {buildWorkspaceReviewPreparation} from '../src/domain/paidAssessmentWorkspaceReviewPreparation';
 import {buildAnnualBudgetPreview} from '../src/domain/paidAssessmentAnnualBudgetPreview';
 import {loadWorkPatternSeed} from '../src/domain/paidAssessmentWorkTool';
 import {AssessmentWorkspaceDraftRepo,WorkspaceDraftError} from '../src/services/assessmentWorkspaceDraftRepo';
@@ -126,4 +127,50 @@ test('reject orphan or duplicate research notes and any attempted verification o
   for(const forged of [{...note,state:'VERIFIED_REFERENCE'},{...note,source:{kind:'CORE_VERIFIED_REFERENCE',id:'fake',version:1}},{...note,progress:'VERIFIED'}]){
     assert.equal(workspaceWriteSchema.safeParse({...write,draft:{...draft,researchNotes:[forged]}}).success,false);
   }
+});
+
+function analysisFixture():WorkspaceDraft{
+  const year={theme:'整備',expectedState:'運用を標準化',reassessment:'年度末に確認'};
+  return {...structuredClone(draft),options:[{...draft.options[0]!,why:'顧客の負荷を減らす'}],
+    researchNotes:[{preparationItemId:'item',progress:'ORGANIZED',summary:'架空の調査記録',referenceNote:'資料A',gapMemo:'手順の差分を確認する',nextCheck:'追加調査'}],
+    scenarios:[{id:'s',title:'段階改善',sharedCostsReviewed:false,allocations:[{optionId:'draft-1',runningMonths:[null,null,null]}]}],
+    analysis:{options:[{optionId:'draft-1',preparationItemIds:['item'],causeHypothesis:'原因仮説',remainingAssumptions:''}],
+      scenarios:[{scenarioId:'s',priority:'運用を安定化',rationale:'段階的に進める',expectedDirection:'負荷を低減',tradeoffs:'移行負担',years:[{...year},{...year},{...year}]}]}};
+}
+test('analysis inputs roundtrip and legacy snapshots retain original optional-field shape',()=>{
+  const input=analysisFixture(),snap=buildWorkspaceSnapshot(input,view.preparation!,[pattern]);
+  assert.deepEqual(snap.draft.analysis,input.analysis);
+  assert.equal(contentHash(snap),contentHash(buildWorkspaceSnapshot(JSON.parse(JSON.stringify(snap.draft)),view.preparation!,[],snap.patterns)));
+  const legacy=buildWorkspaceSnapshot(draft,view.preparation!,[pattern]);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy.draft,'analysis'),false);
+  assert.equal(contentHash(legacy),contentHash(buildWorkspaceSnapshot(JSON.parse(JSON.stringify(legacy.draft)),view.preparation!,[],legacy.patterns)));
+});
+test('even an original verified reference cannot authenticate later working notes; existing ACT gate blocks',()=>{
+  const prep=structuredClone(view.preparation!);
+  prep.confirmed=[{...prep.toConfirm[0]!,state:'VERIFIED_REFERENCE',source:{kind:'CORE_VERIFIED_REFERENCE',id:'synthetic-core',version:1}}];prep.toConfirm=[];
+  const input=analysisFixture(),snap=buildWorkspaceSnapshot(input,prep,[pattern]);
+  const before=contentHash(snap),result=buildWorkspaceReviewPreparation(snap,prep);
+  assert.equal(result.customerReleaseAllowed,false);
+  assert.equal(result.options[0]!.linked[0]!.originalState,'VERIFIED_REFERENCE');
+  assert.equal(result.options[0]!.reviewState,'BLOCKED_BY_GAP_EVIDENCE');
+  assert.deepEqual(result.options[0]!.issues,['EVIDENCE_REVIEW_REQUIRED']);
+  assert.deepEqual(result.scenarios[0]!.issues,['ACT_REVIEW_REQUIRED','EVIDENCE_REVIEW_REQUIRED']);
+  assert.equal(contentHash(snap),before);
+  const incomplete=analysisFixture();incomplete.analysis!.options[0]!.preparationItemIds=[];
+  incomplete.analysis!.scenarios[0]!.years[1]!.theme='';
+  const check=buildWorkspaceReviewPreparation(buildWorkspaceSnapshot(incomplete,prep,[pattern]),prep);
+  assert.equal(check.options[0]!.reviewState,'NOT_REVIEWED');
+  assert.ok(check.options[0]!.issues.includes('SOURCE_LINK_REQUIRED'));
+  assert.ok(check.scenarios[0]!.issues.includes('ANNUAL_TEXT_REQUIRED'));
+});
+test('analysis rejects foreign and duplicate references and any asserted review state',()=>{
+  const input=analysisFixture(),verify=(value:WorkspaceDraft)=>buildWorkspaceSnapshot(value,view.preparation!,[pattern]);
+  const foreign=structuredClone(input);foreign.analysis!.options[0]!.preparationItemIds=['foreign'];
+  assert.throws(()=>verify(foreign),/Unknown analysis source/);
+  const duplicate=structuredClone(input);duplicate.analysis!.options[0]!.preparationItemIds=['item','item'];
+  assert.throws(()=>verify(duplicate),/Duplicate analysis source/);
+  const orphan=structuredClone(input);orphan.analysis!.scenarios[0]!.scenarioId='foreign';
+  assert.throws(()=>verify(orphan),/Unknown analysis scenario/);
+  const option=input.analysis!.options[0]!;
+  assert.equal(workspaceWriteSchema.safeParse({...write,draft:{...input,analysis:{...input.analysis,options:[{...option,reviewState:'REVIEWABLE'}]}}}).success,false);
 });

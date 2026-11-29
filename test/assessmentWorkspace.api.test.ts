@@ -4,6 +4,7 @@ import express from 'express';
 import type {AddressInfo} from 'node:net';
 import '../src/middleware/staffAuth';
 import {createAdminAssessmentWorkspaceRouter} from '../src/routes/adminAssessmentWorkspace';
+import {buildWorkspaceSnapshot} from '../src/domain/paidAssessmentWorkspaceDraft';
 import {loadWorkPatternSeed} from '../src/domain/paidAssessmentWorkTool';
 import type {PreparationSelectionView} from '../src/services/paidAssessmentPreparationSelectionRepo';
 const caseId='1a111111-1111-4111-8111-111111111111',selectionId='2a222222-2222-4222-8222-222222222222';
@@ -18,7 +19,11 @@ test('workspace exposes only eligible prepared context, reviewed patterns and ex
   const seed=loadWorkPatternSeed();
   const reviewed={...seed[0]!,status:'REVIEWED' as const};
   const app=express();app.use(express.json());app.use((req,_res,next)=>{if(req.get('x-test-staff')==='yes')req.staffEmail='staff@example.test';next();});
-  app.use('/work',createAdminAssessmentWorkspaceRouter({latest:async(id,actor)=>{assert.equal(id,caseId);assert.equal(actor,'staff@example.test');return current;}},{list:async()=>[reviewed,...seed.slice(1)]}));
+  app.use('/work',createAdminAssessmentWorkspaceRouter({latest:async(id,actor)=>{assert.equal(id,caseId);assert.equal(actor,'staff@example.test');return current;}},{list:async()=>[reviewed,...seed.slice(1)]},{
+    latest:async(id,actor)=>{assert.equal(id,caseId);assert.equal(actor,'staff@example.test');return {version:3,selectionId,selectionVersion:2,
+      snapshot:buildWorkspaceSnapshot({links:[],options:[]},view.preparation!,[])};},
+    save:async()=>{throw Error('unexpected write');}
+  }));
   const server=app.listen(0,'127.0.0.1');
   try{
     if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
@@ -45,7 +50,17 @@ test('workspace exposes only eligible prepared context, reviewed patterns and ex
     assert.equal(previewData.preview.scenarios[0]!.threeYearYen,400);
     assert.equal((await budgetPost({...previewBody,selectionVersion:1})).status,409);
     assert.equal((await budgetPost({...previewBody,input:{...previewBody.input,scenarios:[{...previewBody.input.scenarios[0],allocations:[{optionId:'foreign',runningMonths:[6,12,12]}]}]}})).status,400);
+    const reviewBody={selectionId,selectionVersion:2,expectedVersion:3};
+    const reviewPost=(payload:unknown,authorized=true)=>fetch(url+'/review-preparation',{method:'POST',headers:authorized?headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    assert.equal((await reviewPost(reviewBody,false)).status,401);
+    const reviewResponse=await reviewPost(reviewBody);assert.equal(reviewResponse.status,200);
+    const reviewData=await reviewResponse.json() as {version:number;review:{customerReleaseAllowed:boolean;options:unknown[]}};
+    assert.equal(reviewData.version,3);assert.equal(reviewData.review.customerReleaseAllowed,false);assert.deepEqual(reviewData.review.options,[]);
+    assert.equal((await reviewPost({...reviewBody,expectedVersion:2})).status,409);
+    assert.equal((await reviewPost({...reviewBody,selectionVersion:1})).status,409);
+    assert.equal((await reviewPost({...reviewBody,customerReleaseAllowed:true})).status,400);
     current={saved:null,preparation:null,agenda:null};
+    assert.equal((await reviewPost(reviewBody)).status,409);
     assert.equal((await fetch(url+'/context',{headers})).status,409);
     assert.equal((await post(body)).status,409);
     assert.equal((await budgetPost(previewBody)).status,409);

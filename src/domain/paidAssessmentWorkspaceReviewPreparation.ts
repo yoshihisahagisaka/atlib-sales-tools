@@ -1,4 +1,4 @@
-import {buildWorkspaceSnapshot,type WorkspaceSnapshot,type WorkspaceDraft} from './paidAssessmentWorkspaceDraft';
+import {buildWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
 import type {PreparationOutput} from './paidAssessmentPreparation';
 import {reviewPaidAssessmentGaps,type GapReviewItem} from './paidAssessmentGapReview';
 import {reviewPaidAssessmentRootCauses} from './paidAssessmentRootCauseReview';
