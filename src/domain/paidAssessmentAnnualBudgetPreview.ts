@@ -1,16 +1,16 @@
 import {z} from 'zod';
-import {workspaceDraftSchema} from './paidAssessmentWorkspaceDraft';
+import {workspaceDraftSchema,workspaceScenarioDraftSchema,workspaceScenarioAllocationSchema} from './paidAssessmentWorkspaceDraft';
 
 const option=workspaceDraftSchema.shape.options.element.pick({
   id:true,timing:true,initialYen:true,monthlyYen:true,taxBasis:true,basis:true,
 });
-const months=z.number().int().min(0).max(12).nullable();
-const allocation=z.object({optionId:z.string().trim().min(1).max(100),
-  runningMonths:z.tuple([months,months,months])}).strict();
+
 export const annualBudgetPreviewSchema=z.object({
   options:z.array(option).max(100),
-  scenarios:z.array(z.object({id:z.string().trim().min(1).max(100),title:z.string().trim().min(1).max(200),
-    sharedCostsReviewed:z.boolean(),allocations:z.array(allocation).min(1).max(100)}).strict()).max(10),
+  scenarios:z.array(workspaceScenarioDraftSchema.extend({
+    title:z.string().trim().min(1).max(200),
+    allocations:z.array(workspaceScenarioAllocationSchema).min(1).max(100),
+  }).strict()).max(10),
 }).strict();
 export type AnnualBudgetPreviewInput=z.infer<typeof annualBudgetPreviewSchema>;
 type Amount=number|null;
