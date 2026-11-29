@@ -20,7 +20,7 @@ function field(parent,label,type,value='',options={}){
   wrap.append(input);parent.append(wrap);return input;
 }
 function selectField(parent,label,entries,value){const w=el('label',label);const s=select(entries,value);s.setAttribute('aria-label',label);w.append(s);parent.append(w);return s;}
-function mark(){dirty=true;editSequence++;renderPlan();}
+function mark(){dirty=true;editSequence++;renderPlan();syncScenarioOptions();invalidateComparison(true);}
 function money(v){return v===null?'未算定':v.toLocaleString('ja-JP')+'円';}
 function numberOrNull(input){if(input.value==='')return null;const n=Number(input.value);if(!Number.isSafeInteger(n)||n<0)throw Error('金額は0以上の整数で入力してください。');return n;}
 async function request(url,options){const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...options});
@@ -204,6 +204,109 @@ async function save(){
   }catch(e){by('save-status').textContent='保存できません：'+e.message+'。入力内容は保持しています。';}
   finally{saving=false;by('save').disabled=false;}
 }
+
+// Annual budget preview. No scenario storage or authority change in this slice.
+const scenarioCards=[];
+let scenarioRevision=0,scenarioBusy=false;
+const issueText={
+  TIMING_UNASSIGNED:'着手時期が未設定',
+  COST_UNKNOWN:'費用が未算定',
+  COST_BASIS_UNCONFIRMED:'算定条件・根拠の確認が必要',
+  RUNNING_PERIOD_UNCONFIRMED:'ランニング費用の発生月数が未設定',
+  MIXED_TAX_BASIS:'税区分が混在しているため集計不可',
+  SHARED_COSTS_UNCONFIRMED:'共通費用の重複確認が必要'
+};
+function invalidateComparison(resetShared=false){
+  scenarioRevision++;
+  if(resetShared)for(const s of scenarioCards)s.shared.checked=false;
+  by('scenario-comparison').replaceChildren();
+  by('scenario-status').textContent=scenarioCards.length?'未集計・入力内容を確認してください。':'';
+}
+function syncScenarioOptions(){
+  for(const s of scenarioCards){
+    const existing=new Set(drafts.map(d=>d.id));
+    for(const [id,r] of s.rows)if(!existing.has(id)){r.box.remove();s.rows.delete(id);}
+    for(const d of drafts){
+      let r=s.rows.get(d.id);
+      if(!r){
+        const box=el('div');box.className='work-source';
+        const label=el('label'),checkbox=el('input');checkbox.type='checkbox';checkbox.style.width='auto';checkbox.style.display='inline-block';
+        const caption=el('span');label.append(checkbox,caption);box.append(label);
+        const grid=el('div');grid.className='work-grid';box.append(grid);grid.hidden=true;
+        const inputs=[1,2,3].map(year=>{const i=field(grid,year+'年目の発生月数','number','');i.max='12';i.placeholder='未算定';return i;});
+        r={box,checkbox,caption,grid,inputs};s.rows.set(d.id,r);s.list.append(box);
+        checkbox.addEventListener('change',()=>{grid.hidden=!checkbox.checked;s.shared.checked=false;invalidateComparison();});
+        for(const i of inputs)i.addEventListener('input',()=>invalidateComparison());
+      }
+      r.caption.textContent=(d.fields.title.value||'名称未入力')+' ／ '+(timingLabels[d.timing.value]||'着手時期未設定');
+      const start=({EARLY:1,YEAR_1:1,YEAR_2:2,YEAR_3:3})[d.timing.value]||null;
+      r.inputs.forEach((i,index)=>{const before=start!==null&&index+1<start;
+        if(before){i.value='0';i.dataset.before='1';}
+        else if(i.dataset.before==='1'){i.value='';delete i.dataset.before;}
+        i.disabled=before;
+      });
+    }
+  }
+}
+function addScenario(){
+  if(scenarioCards.length>=10){by('scenario-status').textContent='シナリオは10件までです。';return;}
+  const box=el('article');box.className='work-draft';
+  const title=field(box,'シナリオ名','text','シナリオ '+(scenarioCards.length+1),{maxLength:200});
+  const list=el('div');box.append(list);
+  const label=el('label'),shared=el('input');shared.type='checkbox';shared.style.width='auto';shared.style.display='inline-block';
+  label.append(shared,document.createTextNode(' 共通費用の重複計上がないことを確認した'));box.append(label);
+  const s={id:crypto.randomUUID(),box,title,list,shared,rows:new Map()};
+  scenarioCards.push(s);
+  box.append(button('シナリオを削除',()=>{scenarioCards.splice(scenarioCards.indexOf(s),1);box.remove();invalidateComparison();}));
+  title.addEventListener('input',()=>invalidateComparison());shared.addEventListener('change',()=>invalidateComparison());
+  by('budget-scenarios').append(box);syncScenarioOptions();invalidateComparison();
+}
+function displayAmount(a){
+  if(a===null)return '集計不可';
+  if(a.totalYen!==null)return money(a.totalYen);
+  return '未算定（入力済み '+money(a.knownYen)+'）';
+}
+async function compareScenarios(){
+  if(scenarioBusy)return;
+  by('scenario-comparison').replaceChildren();
+  if(!scenarioCards.length){by('scenario-status').textContent='シナリオを追加してください。';return;}
+  scenarioBusy=true;by('scenario-calculate').disabled=true;
+  const revision=scenarioRevision;by('scenario-status').textContent='集計中';
+  try{
+    const options=drafts.map(d=>({id:d.id,timing:d.timing.value||null,initialYen:numberOrNull(d.initial),monthlyYen:numberOrNull(d.monthly),
+      taxBasis:d.tax.value,basis:d.basis.value}));
+    const scenarios=scenarioCards.map(s=>{
+      const allocations=[...s.rows].filter(([,r])=>r.checkbox.checked).map(([optionId,r])=>({optionId,runningMonths:r.inputs.map(i=>{
+        const n=numberOrNull(i);if(n!==null&&n>12)throw Error('発生月数は0〜12で入力してください。');return n;
+      })}));
+      if(!s.title.value.trim()||!allocations.length)throw Error('シナリオ名と対象の改善案を選択してください。');
+      return {id:s.id,title:s.title.value,sharedCostsReviewed:s.shared.checked,allocations};
+    });
+    const data=await post(path()+'/annual-budget-preview',{selectionId:context.selection.id,selectionVersion:context.selection.version,input:{options,scenarios}});
+    if(revision!==scenarioRevision)return;
+    const root=by('scenario-comparison'),table=el('table'),head=el('tr');
+    for(const label of ['シナリオ','1年目','2年目','3年目','3年間概算'])head.append(el('th',label));
+    table.append(head);
+    for(const s of data.preview.scenarios){
+      const tr=el('tr');tr.append(el('th',s.title));
+      for(const y of s.years)tr.append(el('td',displayAmount(y.annual)));
+      tr.append(el('td',money(s.threeYearYen)));table.append(tr);
+    }
+    root.append(table);
+    for(const s of data.preview.scenarios){
+      const box=el('section');box.className='work-period';
+      box.append(el('h3',s.title+'（'+(s.taxBasis==='INCLUDING_TAX'?'税込':s.taxBasis==='EXCLUDING_TAX'?'税別':'税区分要確認')+'）'));
+      for(const y of s.years)box.append(el('p',y.year+'年目：初期 '+displayAmount(y.initial)+' ／ ランニング '+displayAmount(y.running)));
+      box.append(el('p',s.issues.length?s.issues.map(k=>issueText[k]||k).join('、'):'計算条件の入力済み。根拠審査・顧客承認は未実施。'));
+      root.append(box);
+    }
+    by('scenario-status').textContent='概算予算の比較（未審査・未保存）';
+  }catch(e){if(revision===scenarioRevision)by('scenario-status').textContent='集計できません：'+e.message;}
+  finally{scenarioBusy=false;by('scenario-calculate').disabled=false;}
+}
+by('scenario-add').addEventListener('click',addScenario);
+by('scenario-calculate').addEventListener('click',compareScenarios);
+
 by('save').addEventListener('click',save);
 by('organize').addEventListener('click',organize);
 for(const id of ['target','area','lens'])by(id).addEventListener('change',renderPatterns);
