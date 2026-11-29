@@ -1,0 +1,7 @@
+# W3a — annual investment budget preview
+Base PR #150 08cd5f8dddbbc1736c78286a21de5734eb903f9f; operator actual PG16/Chromium desktop/mobile 2/2 PASS recorded. Existing scenario/investment/plan evidence contracts retained.
+- Explicit scenario alternatives select human-authored draft option IDs. Each option's one-time budget is reserved in its planned start year (EARLY belongs to year 1). This is a planning convention, not payment/finish assertion.
+- Monthly amounts use explicit 0–12 months per year; blank means unknown. No 36-month extrapolation. Before planned start = no planned expense; nonzero pre-start allocation rejected. If timing is unknown, no annual total is invented.
+- Initial and running costs displayed separately. Known subtotal vs unknown, unsafe totals rejected, mixed tax not aggregated. No dedup inference: consultant assigns shared expense to one option and explicitly checks overlap per scenario; unresolved overlap/basis flagged. Totals are provisional arithmetic, not confirmed budget or formal quote.
+- Preview calculation uses case staff auth, preparation source/version revalidation, validated option inputs. Does not accept ACT/decision/evidence claims. Scenario alternatives and month assumptions are not yet persisted; existing workspace draft contract unchanged. No DB/production change.
+- W3b connects saved scenario inputs, verified source/GAP/ACT review and existing evidence-backed Investment/ScenarioPlan/Word/PPTX; no numeric promotion merely from W3a. W2c2 standalone estimate save/duplicate also pending. #128/#129 remain.
