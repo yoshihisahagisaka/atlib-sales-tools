@@ -226,10 +226,14 @@ function comparisonBlocks(
     return record(text);
   }
 
-  function heading(text: string): Paragraph {
+  function heading(
+    text: string,
+    newPage = false,
+  ): Paragraph {
     return new Paragraph({
       text: record(text),
       heading: HeadingLevel.HEADING_1,
+      ...(newPage ? { pageBreakBefore: true } : {}),
       keepNext: true,
       spacing: { before: 320, after: 180 },
     });
@@ -237,6 +241,26 @@ function comparisonBlocks(
 
   function paragraph(text: string): Paragraph {
     return bodyParagraph(record(text));
+  }
+
+  function accent(
+    text: string,
+    size = 30,
+    color = '31566F',
+  ): Paragraph {
+    return new Paragraph({
+      children: record(text).split(/\r?\n/).map(
+        (line, index) => new TextRun({
+          text: line,
+          break: index === 0 ? undefined : 1,
+          size,
+          bold: true,
+          color,
+        }),
+      ),
+      spacing: { before: 100, after: 180 },
+      keepNext: true,
+    });
   }
 
   function cell(
@@ -279,172 +303,177 @@ function comparisonBlocks(
     );
   }
 
-  body.push(
-    heading('目指す未来への適合度比較'),
-  );
-
-  const displayedFutures = new Set<string>();
+  const futureGroups =
+    new Map<string, FutureComparison['rows']>();
 
   for (const row of comparison.rows) {
-    if (displayedFutures.has(row.future.id)) continue;
-
-    displayedFutures.add(row.future.id);
-
-    body.push(
-      paragraph('目指す未来の姿'),
-      paragraph(row.future.text),
-    );
+    const group = futureGroups.get(row.future.id) ?? [];
+    group.push(row);
+    futureGroups.set(row.future.id, group);
   }
 
-  if (
-    comparison.rows.length === 0 ||
-    comparison.scenarios.length === 0
-  ) {
+  if (futureGroups.size === 0) {
     body.push(
+      heading('目指す未来への適合度比較', true),
       paragraph('比較内容の準備が必要です。'),
     );
   }
 
-  for (
-    let start = 0;
-    start < comparison.scenarios.length;
-    start += SCENARIOS_PER_TABLE
-  ) {
-    if (comparison.rows.length === 0) break;
+  for (const futureRows of futureGroups.values()) {
+    const future = futureRows[0]!.future;
 
-    const scenarios = comparison.scenarios.slice(
-      start,
-      start + SCENARIOS_PER_TABLE,
+    body.push(
+      heading('目指す未来への適合度比較', true),
+      paragraph('目指す未来の姿'),
+      accent(future.text, 32),
     );
 
-    const criterionWidth = 2800;
-    const available =
-      COMPARISON_TABLE_WIDTH - criterionWidth;
+    if (comparison.scenarios.length === 0) {
+      body.push(
+        paragraph('比較内容の準備が必要です。'),
+      );
+    }
 
-    const widths = scenarios.map((_, i) =>
-      i === scenarios.length - 1
-        ? available -
-          Math.floor(available / scenarios.length) * i
-        : Math.floor(available / scenarios.length),
-    );
+    for (
+      let start = 0;
+      start < comparison.scenarios.length;
+      start += SCENARIOS_PER_TABLE
+    ) {
 
-    const header = new TableRow({
-      tableHeader: true,
-      children: [
-        cell(
+      const scenarios = comparison.scenarios.slice(
+        start,
+        start + SCENARIOS_PER_TABLE,
+      );
+
+      const criterionWidth = 2800;
+      const available =
+        COMPARISON_TABLE_WIDTH - criterionWidth;
+
+      const widths = scenarios.map((_, i) =>
+        i === scenarios.length - 1
+          ? available -
+            Math.floor(available / scenarios.length) * i
+          : Math.floor(available / scenarios.length),
+      );
+
+      const header = new TableRow({
+        tableHeader: true,
+        children: [
+          cell(
+            criterionWidth,
+            [cellText(record('未来の実現条件'), true)],
+            true,
+          ),
+          ...scenarios.map((scenario, i) => {
+            const paragraphs = [
+              cellText(
+                bounded(
+                  scenario.title,
+                  100,
+                  'scenario title',
+                ),
+                true,
+              ),
+            ];
+
+            if (scenario.state !== 'REVIEWABLE') {
+              paragraphs.push(cellText(record(
+                scenario.state === 'BLOCKED_BY_OPTION_EVIDENCE'
+                  ? '実現条件の確認が必要'
+                  : '追加確認が必要',
+              )));
+            }
+
+            return cell(widths[i]!, paragraphs, true);
+          }),
+        ],
+      });
+
+      const rows = futureRows.map(row => {
+        const first = cell(
           criterionWidth,
-          [cellText(record('未来の実現条件'), true)],
-          true,
-        ),
-        ...scenarios.map((scenario, i) => {
-          const paragraphs = [
+          [
             cellText(
               bounded(
-                scenario.title,
+                row.criterion.title,
                 100,
-                'scenario title',
+                'criterion title',
               ),
               true,
             ),
-          ];
+            cellText(
+              bounded(
+                row.criterion.rationale,
+                240,
+                'criterion rationale',
+              ),
+            ),
+          ],
+        );
 
-          if (scenario.state !== 'REVIEWABLE') {
-            paragraphs.push(cellText(record(
-              scenario.state === 'BLOCKED_BY_OPTION_EVIDENCE'
-                ? '実現条件の確認が必要'
-                : '追加確認が必要',
-            )));
+        const cells = scenarios.map((_, i) => {
+          const evaluation =
+            row.cells[start + i]!.evaluation;
+
+          if (evaluation === null) {
+            return cell(widths[i]!, [
+              cellText(record('未評価')),
+            ]);
           }
 
-          return cell(widths[i]!, paragraphs, true);
-        }),
-      ],
-    });
-
-    const rows = comparison.rows.map(row => {
-      const first = cell(
-        criterionWidth,
-        [
-          cellText(
-            bounded(
-              row.criterion.title,
-              100,
-              'criterion title',
-            ),
-            true,
-          ),
-          cellText(
-            bounded(
-              row.criterion.rationale,
-              240,
-              'criterion rationale',
-            ),
-          ),
-        ],
-      );
-
-      const cells = scenarios.map((_, i) => {
-        const evaluation =
-          row.cells[start + i]!.evaluation;
-
-        if (evaluation === null) {
           return cell(widths[i]!, [
-            cellText(record('未評価')),
-          ]);
-        }
-
-        return cell(widths[i]!, [
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: record(
-                  FIT_SYMBOLS[evaluation.rating],
-                ),
-                color: FIT_COLORS[evaluation.rating],
-                bold: true,
-                size: 32,
-              }),
-            ],
-            alignment: AlignmentType.CENTER,
-            spacing: { after: 100 },
-          }),
-          cellText(
-            bounded(
-              evaluation.rationale,
-              240,
-              'evaluation rationale',
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: record(
+                    FIT_SYMBOLS[evaluation.rating],
+                  ),
+                  color: FIT_COLORS[evaluation.rating],
+                  bold: true,
+                  size: 44,
+                }),
+              ],
+              alignment: AlignmentType.CENTER,
+              spacing: { after: 100 },
+            }),
+            cellText(
+              bounded(
+                evaluation.rationale,
+                240,
+                'evaluation rationale',
+              ),
             ),
-          ),
-        ]);
+          ]);
+        });
+
+        return new TableRow({
+          cantSplit: true,
+          children: [first, ...cells],
+        });
       });
 
-      return new TableRow({
-        cantSplit: true,
-        children: [first, ...cells],
-      });
-    });
+      body.push(new Table({
+        width: {
+          size: COMPARISON_TABLE_WIDTH,
+          type: WidthType.DXA,
+        },
+        layout: TableLayoutType.FIXED,
+        columnWidths: [criterionWidth, ...widths],
+        rows: [header, ...rows],
+      }));
 
-    body.push(new Table({
-      width: {
-        size: COMPARISON_TABLE_WIDTH,
-        type: WidthType.DXA,
-      },
-      layout: TableLayoutType.FIXED,
-      columnWidths: [criterionWidth, ...widths],
-      rows: [header, ...rows],
-    }));
-
-    body.push(paragraph(
-      '◎ 大きく貢献　○ 一定の貢献　' +
-      '△ 部分的な貢献　× 実現が難しい　' +
-      '要確認：追加確認が必要',
-    ));
+      body.push(paragraph(
+        '◎ 大きく貢献　○ 一定の貢献　' +
+        '△ 部分的な貢献　× 実現が難しい　' +
+        '要確認：追加確認が必要',
+      ));
+    }
   }
 
 
   if (investment !== undefined) {
     body.push(
-      heading('投資・実現条件の比較'),
+      heading('投資・実現条件の比較', true),
       paragraph(
         `比較範囲：${bounded(investment.scope, 240, 'investment scope')}（${investment.taxLabel}）`,
       ),
@@ -559,7 +588,7 @@ function comparisonBlocks(
 
   if (plans !== undefined) {
     body.push(
-      heading('シナリオ別複数年改善計画'),
+      heading('シナリオ別複数年改善計画', true),
       paragraph(
         `比較範囲：${bounded(plans.scope, 240, 'plan scope')}（${plans.taxLabel}）`,
       ),
@@ -574,9 +603,12 @@ function comparisonBlocks(
       heading('複数年改善計画の参照情報・社内確認用'),
     );
 
-    for (const column of plans.columns) {
+    for (const [index, column] of plans.columns.entries()) {
       body.push(
-        heading(bounded(column.title, 100, 'plan scenario title')),
+        heading(
+          bounded(column.title, 100, 'plan scenario title'),
+          index > 0,
+        ),
       );
 
       if (column.status !== null) {
@@ -590,7 +622,7 @@ function comparisonBlocks(
 
       const plan = column.plan;
 
-      body.push(paragraph(plan.summary));
+      body.push(accent(plan.summary, 28));
 
       if (plan.uncoveredOptionIds.length > 0) {
         body.push(paragraph('改善計画に未反映の改善案があります。'));
@@ -635,19 +667,108 @@ function comparisonBlocks(
             : [year.costBasis]],
         ];
 
+        const detailLabelWidth = 2400;
+        const detailValueWidth =
+          COMPARISON_TABLE_WIDTH - detailLabelWidth;
+
+        function detailCell(
+          width: number,
+          value: string,
+          label = false,
+          header = false,
+          highlight = false,
+        ): TableCell {
+          return new TableCell({
+            width: { size: width, type: WidthType.DXA },
+            margins: {
+              top: 50, bottom: 50,
+              left: 100, right: 100,
+            },
+            ...(header
+              ? { shading: { fill: '31566F' } }
+              : label
+                ? { shading: { fill: 'F0F4F7' } }
+                : {}),
+            children: [
+              new Paragraph({
+                children: textRuns(value, {
+                  bold: label || header || highlight,
+                  color: header
+                    ? 'FFFFFF'
+                    : highlight
+                      ? '16836A'
+                      : label
+                        ? '31566F'
+                        : '333333',
+                }),
+                spacing: { after: 0, line: 240 },
+              }),
+            ],
+          });
+        }
+
+        const detailRows: TableRow[] = [
+          new TableRow({
+            tableHeader: true,
+            cantSplit: true,
+            children: [
+              detailCell(
+                detailLabelWidth,
+                record('年度別改善計画'),
+                true,
+                true,
+              ),
+              detailCell(
+                detailValueWidth,
+                record(year.heading),
+                false,
+                true,
+              ),
+            ],
+          }),
+        ];
+
         for (const [label, values] of fields) {
-          body.push(paragraph(label));
+          const shown = values.length === 0
+            ? ['記載なし']
+            : values;
 
-          if (values.length === 0) {
-            body.push(paragraph('記載なし'));
-          }
-
-          for (const value of values) {
-            body.push(paragraph(
-              bounded(value, 240, 'scenario plan detail'),
-            ));
+          // One value per row prevents large lists from
+          // becoming a single unbreakable table row.
+          for (const [index, value] of shown.entries()) {
+            detailRows.push(new TableRow({
+              cantSplit: true,
+              children: [
+                detailCell(
+                  detailLabelWidth,
+                  index === 0 ? record(label) : '',
+                  true,
+                ),
+                detailCell(
+                  detailValueWidth,
+                  bounded(value, 240, 'scenario plan detail'),
+                  false,
+                  false,
+                  label === '期待する変化' ||
+                    label === '年度別投資額',
+                ),
+              ],
+            }));
           }
         }
+
+        body.push(new Table({
+          width: {
+            size: COMPARISON_TABLE_WIDTH,
+            type: WidthType.DXA,
+          },
+          layout: TableLayoutType.FIXED,
+          columnWidths: [
+            detailLabelWidth,
+            detailValueWidth,
+          ],
+          rows: detailRows,
+        }));
 
         evidence.push(paragraph(
           `${column.scenarioId} / ${year.year}年目`,
@@ -668,8 +789,8 @@ function comparisonBlocks(
     )!;
 
     body.push(
-      heading('atLIBからのご提案（検討案）'),
-      paragraph(scenario.title),
+      heading('atLIBからのご提案（検討案）', true),
+      accent(scenario.title, 34),
       paragraph(recommendation.rationale),
     );
 
@@ -753,7 +874,10 @@ export async function renderPaidAssessmentWordDraft(
       spacing: { before: 1800, after: 480 },
     }),
     new Paragraph({
-      children: [new TextRun({ text: projection.customerLabel, size: 30, bold: true })],
+      children: [new TextRun({ text: projection.customerLabel,
+        size: 30,
+        bold: true,
+        ...(comparison === undefined ? {} : { color: '31566F' }) })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 360 },
     }),
@@ -830,6 +954,9 @@ export async function renderPaidAssessmentWordDraft(
   children.push(new Paragraph({
     text: '判断の根拠・参照一覧',
     heading: HeadingLevel.HEADING_1,
+    ...(comparison === undefined
+      ? {}
+      : { pageBreakBefore: true }),
     spacing: { before: 420, after: 180 },
     keepNext: true,
   }));
@@ -875,8 +1002,20 @@ export async function renderPaidAssessmentWordDraft(
           run: { font: 'Yu Gothic', size: 22, color: '000000' },
           paragraph: { spacing: { after: 160, line: 360 } },
         },
-        title: { run: { font: 'Yu Gothic', color: '000000', bold: true } },
-        heading1: { run: { font: 'Yu Gothic', color: '000000', bold: true } },
+        title: {
+          run: {
+            font: 'Yu Gothic',
+            color: comparison === undefined ? '000000' : '31566F',
+            bold: true,
+          },
+        },
+        heading1: {
+          run: {
+            font: 'Yu Gothic',
+            color: comparison === undefined ? '000000' : '31566F',
+            bold: true,
+          },
+        },
       },
     },
     sections: [{
