@@ -46,6 +46,7 @@ export interface SavedPreparationSelection {
 }
 
 export interface PreparationSelectionView {
+  customerLabel?: string;
   saved: SavedPreparationSelection | null;
   preparation: PreparationOutput | null;
   agenda: PreparationAgenda | null;
@@ -122,8 +123,8 @@ function compute(handoff: PaidAssessmentSourceHandoff, report: DesignV2StoredRep
   }
 }
 
-function toView(saved: SavedPreparationSelection, bridge: DesignV2PreparationBridgeResult): PreparationSelectionView {
-  return { saved, preparation: bridge.preparation, agenda: bridge.agenda };
+function toView(saved: SavedPreparationSelection, bridge: DesignV2PreparationBridgeResult, report: DesignV2StoredReportDraft): PreparationSelectionView {
+  return { saved, preparation: bridge.preparation, agenda: bridge.agenda, customerLabel: report.content.recipient.organizationDisplayName };
 }
 
 const columns = 'id,source_case_id,handoff_id,version,selection_json,selection_hash,created_by_user_id,created_at';
@@ -193,7 +194,7 @@ export class PaidAssessmentPreparationSelectionRepo {
     const row = result.rows[0];
     if (!row) return { saved: null, preparation: null, agenda: null };
     const saved = decodeRow(row, handoff);
-    return toView(saved, compute(handoff, report, saved.selection));
+    return toView(saved, compute(handoff, report, saved.selection), report);
   }
 
   // Keep the same case lock and eligibility checks as preparation saves.
@@ -214,7 +215,7 @@ export class PaidAssessmentPreparationSelectionRepo {
         `SELECT ${columns} FROM paid_assessment_preparation_selection_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[context.handoff.id]);
       const row=result.rows[0];
       const saved=row?decodeRow(row,context.handoff):null;
-      const view=saved?toView(saved,compute(context.handoff,context.report,saved.selection)):{saved:null,preparation:null,agenda:null};
+      const view=saved?toView(saved,compute(context.handoff,context.report,saved.selection),context.report):{saved:null,preparation:null,agenda:null};
       const value=await run(client,view);
       await client.query('COMMIT');
       return value;
@@ -251,7 +252,7 @@ export class PaidAssessmentPreparationSelectionRepo {
       const selectionHash = contentHash(selectionValue);
       if (old && old.selectionHash === selectionHash) {
         await client.query('COMMIT');
-        return { created: false, view: toView(old, compute(context.handoff, context.report, old.selection)) };
+        return { created: false, view: toView(old, compute(context.handoff, context.report, old.selection), context.report) };
       }
       const id = randomUUID();
       const version = (old?.version ?? 0) + 1;
@@ -273,7 +274,7 @@ export class PaidAssessmentPreparationSelectionRepo {
       await client.query('COMMIT');
       return {
         created: true,
-        view: toView(decodeRow(inserted.rows[0] as SelectionRow, context.handoff), projection),
+        view: toView(decodeRow(inserted.rows[0] as SelectionRow, context.handoff), projection, context.report),
       };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
