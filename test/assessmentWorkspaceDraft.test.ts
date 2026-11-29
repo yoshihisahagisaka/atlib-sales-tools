@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildWorkspaceSnapshot,workspaceWriteSchema,type WorkspaceDraft,type WorkspaceWrite} from '../src/domain/paidAssessmentWorkspaceDraft';
+import {buildAnnualBudgetPreview} from '../src/domain/paidAssessmentAnnualBudgetPreview';
 import {loadWorkPatternSeed} from '../src/domain/paidAssessmentWorkTool';
 import {AssessmentWorkspaceDraftRepo,WorkspaceDraftError} from '../src/services/assessmentWorkspaceDraftRepo';
 import type {PreparationSelectionView,PaidAssessmentPreparationSelectionRepo} from '../src/services/paidAssessmentPreparationSelectionRepo';
@@ -60,10 +61,45 @@ test('repository candidate preserves revision and rejects stale writes under sup
   assert.equal(first.version,1);assert.deepEqual(await repo.latest(caseId,'staff'),first);
   assert.equal((await repo.save(caseId,'staff',{...write,expectedVersion:1})).version,1);
   assert.equal(inserts,1);
+  const withScenario:WorkspaceWrite={...write,expectedVersion:1,draft:{...draft,scenarios:[{id:'s',title:'案A',sharedCostsReviewed:false,allocations:[{optionId:'draft-1',runningMonths:[0,null,12]}]}]}};
+  const second=await repo.save(caseId,'staff',withScenario);
+  assert.equal(second.version,2);assert.deepEqual((await repo.latest(caseId,'staff'))!.snapshot.draft.scenarios,withScenario.draft.scenarios);
+  assert.equal((await repo.save(caseId,'staff',{...withScenario,expectedVersion:2})).version,2);
+  assert.equal(inserts,2);
   await assert.rejects(repo.save(caseId,'staff',write),(e:unknown)=>e instanceof WorkspaceDraftError&&e.code==='WORKSPACE_VERSION_CONFLICT');
   await assert.rejects(repo.save(caseId,'staff',{...write,selectionVersion:1,expectedVersion:1}),(e:unknown)=>e instanceof WorkspaceDraftError&&e.code==='PREPARATION_STALE');
   const stored=():StoredRow=>{if(!row)throw Error('missing fake row');return row;};
-  assert.equal(stored().draft_hash,contentHash(first.snapshot));
+  assert.equal(stored().draft_hash,contentHash(second.snapshot));
   stored().draft_hash='0'.repeat(64);
   await assert.rejects(repo.latest(caseId,'staff'),(e:unknown)=>e instanceof WorkspaceDraftError&&e.code==='WORKSPACE_INTEGRITY_MISMATCH');
+});
+
+test('legacy workspace snapshots retain their exact shape and hash without scenario defaults',()=>{
+  const legacy=buildWorkspaceSnapshot(draft,view.preparation!,[pattern]);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy.draft,'scenarios'),false);
+  const raw=JSON.parse(JSON.stringify(legacy));
+  const roundTrip=buildWorkspaceSnapshot(raw.draft,view.preparation!,[],raw.patterns);
+  assert.equal(contentHash(roundTrip),contentHash(legacy));
+  assert.deepEqual(roundTrip,legacy);
+});
+test('scenario draft preserves explicit zero, unknown months, incomplete alternatives and recalculates without storing totals',()=>{
+  const input:WorkspaceDraft={...draft,options:[{...draft.options[0]!,initialYen:400000,monthlyYen:20000,basis:'synthetic'}],
+    scenarios:[{id:'s',title:'案A',sharedCostsReviewed:true,allocations:[{optionId:'draft-1',runningMonths:[6,12,0]}]},
+      {id:'unfinished',title:'',sharedCostsReviewed:false,allocations:[]}]};
+  const snap=buildWorkspaceSnapshot(input,view.preparation!,[pattern]);
+  assert.deepEqual(snap.draft.scenarios,input.scenarios);
+  const preview=buildAnnualBudgetPreview({options:snap.draft.options.map(({id,timing,initialYen,monthlyYen,taxBasis,basis})=>({id,timing,initialYen,monthlyYen,taxBasis,basis})),scenarios:[snap.draft.scenarios![0]!]});
+  assert.equal(preview.scenarios[0]!.threeYearYen,760000);
+  const unknown=structuredClone(input);unknown.scenarios![0]!.allocations[0]!.runningMonths[1]=null;
+  assert.equal(buildWorkspaceSnapshot(unknown,view.preparation!,[pattern]).draft.scenarios![0]!.allocations[0]!.runningMonths[1],null);
+  assert.equal(input.scenarios![0]!.allocations[0]!.runningMonths[1],12);
+  assert.equal(workspaceWriteSchema.safeParse({...write,draft:{...input,scenarios:[{...input.scenarios![0]!,threeYearYen:1}]}}).success,false);
+});
+test('scenario persistence rejects dangling and duplicate refs and pre-start running costs',()=>{
+  const scenario={id:'s',title:'案',sharedCostsReviewed:false,allocations:[{optionId:'draft-1',runningMonths:[1,0,null] as [number,number,null]}]};
+  const verify=(d:WorkspaceDraft)=>buildWorkspaceSnapshot(d,view.preparation!,[pattern]);
+  assert.throws(()=>verify({...draft,scenarios:[scenario,scenario]}),/Duplicate scenario ID/);
+  assert.throws(()=>verify({...draft,scenarios:[{...scenario,allocations:[scenario.allocations[0]!,scenario.allocations[0]!]}]}),/Duplicate scenario option/);
+  assert.throws(()=>verify({...draft,scenarios:[{...scenario,allocations:[{...scenario.allocations[0]!,optionId:'foreign'}]}]}),/Unknown scenario option/);
+  assert.throws(()=>verify({...draft,options:[{...draft.options[0]!,timing:'YEAR_2'}],scenarios:[scenario]}),/Running costs before planned start/);
 });

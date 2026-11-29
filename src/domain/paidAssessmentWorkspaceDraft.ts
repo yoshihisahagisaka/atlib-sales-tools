@@ -9,6 +9,14 @@ const yen=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()
 const tax=z.enum(['EXCLUDING_TAX','INCLUDING_TAX']);
 const lens=z.enum(['ELIMINATE','AUTOMATE','STANDARDIZE','DELEGATE','RETAIN','ORGANIZE']);
 const catalogIds=new Set(getBudgetCatalog().flatMap(g=>g.items.map(i=>i.id)));
+const months=z.number().int().min(0).max(12).nullable();
+export const workspaceScenarioAllocationSchema=z.object({optionId:id,runningMonths:z.tuple([months,months,months])}).strict();
+// Drafts can be incomplete. Keep the field optional, not defaulted: existing
+// append-only JSON and its hash must decode without any implicit new fields.
+export const workspaceScenarioDraftSchema=z.object({
+  id,title:z.string().max(200),sharedCostsReviewed:z.boolean(),
+  allocations:z.array(workspaceScenarioAllocationSchema).max(100),
+}).strict();
 export const workspaceDraftSchema=z.object({
   links:z.array(z.object({preparationItemId:z.string().min(1).max(200),targetKey:target}).strict()).max(100),
   options:z.array(z.object({
@@ -20,6 +28,7 @@ export const workspaceDraftSchema=z.object({
     budgetLines:z.array(z.object({id,catalogId:z.string().refine(v=>catalogIds.has(v)).nullable(),
       name:z.string().max(200),initialYen:yen,monthlyYen:yen}).strict()).max(200),
   }).strict()).max(100),
+  scenarios:z.array(workspaceScenarioDraftSchema).max(10).optional(),
 }).strict();
 export const workspaceWriteSchema=z.object({
   selectionId:z.string().uuid(),selectionVersion:z.number().int().positive().max(2147483647),
@@ -34,6 +43,23 @@ export function buildWorkspaceSnapshot(input:WorkspaceDraft,preparation:Preparat
   suggestWorkThemes(preparation,draft.links);
   if(new Set(draft.links.map(l=>l.preparationItemId)).size!==draft.links.length)throw new TypeError('Duplicate theme mapping');
   if(new Set(draft.options.map(o=>o.id)).size!==draft.options.length)throw new TypeError('Duplicate option ID');
+  const optionsById=new Map(draft.options.map(o=>[o.id,o]));
+  const scenarioIds=new Set<string>();
+  const startYears={EARLY:1,YEAR_1:1,YEAR_2:2,YEAR_3:3} as const;
+  for(const scenario of draft.scenarios??[]){
+    if(scenarioIds.has(scenario.id))throw new TypeError('Duplicate scenario ID');
+    scenarioIds.add(scenario.id);
+    const selected=new Set<string>();
+    for(const allocation of scenario.allocations){
+      if(selected.has(allocation.optionId))throw new TypeError('Duplicate scenario option');
+      selected.add(allocation.optionId);
+      const option=optionsById.get(allocation.optionId);
+      if(!option)throw new TypeError('Unknown scenario option');
+      const start=option.timing===null?null:startYears[option.timing];
+      if(start!==null&&allocation.runningMonths.some((m,i)=>i+1<start&&m!==null&&m!==0))
+        throw new TypeError('Running costs before planned start');
+    }
+  }
   const found=new Map<string,WorkPattern>();
   for(const option of draft.options){
     if(new Set(option.budgetLines.map(l=>l.id)).size!==option.budgetLines.length)throw new TypeError('Duplicate budget line');
