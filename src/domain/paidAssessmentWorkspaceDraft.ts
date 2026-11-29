@@ -17,6 +17,13 @@ export const workspaceScenarioDraftSchema=z.object({
   id,title:z.string().max(200),sharedCostsReviewed:z.boolean(),
   allocations:z.array(workspaceScenarioAllocationSchema).max(100),
 }).strict();
+// Assessment working notes only. The source's verification state belongs to
+// preparation/Core, never to this input. No raw evidence files or credentials.
+export const workspaceResearchNoteSchema=z.object({
+  preparationItemId:z.string().min(1).max(200),
+  progress:z.enum(['NOT_STARTED','COLLECTING','ORGANIZED']),
+  summary:text,referenceNote:z.string().max(1000),gapMemo:text,nextCheck:text,
+}).strict();
 export const workspaceDraftSchema=z.object({
   links:z.array(z.object({preparationItemId:z.string().min(1).max(200),targetKey:target}).strict()).max(100),
   options:z.array(z.object({
@@ -29,6 +36,7 @@ export const workspaceDraftSchema=z.object({
       name:z.string().max(200),initialYen:yen,monthlyYen:yen}).strict()).max(200),
   }).strict()).max(100),
   scenarios:z.array(workspaceScenarioDraftSchema).max(10).optional(),
+  researchNotes:z.array(workspaceResearchNoteSchema).max(100).optional(),
 }).strict();
 export const workspaceWriteSchema=z.object({
   selectionId:z.string().uuid(),selectionVersion:z.number().int().positive().max(2147483647),
@@ -43,6 +51,13 @@ export function buildWorkspaceSnapshot(input:WorkspaceDraft,preparation:Preparat
   suggestWorkThemes(preparation,draft.links);
   if(new Set(draft.links.map(l=>l.preparationItemId)).size!==draft.links.length)throw new TypeError('Duplicate theme mapping');
   if(new Set(draft.options.map(o=>o.id)).size!==draft.options.length)throw new TypeError('Duplicate option ID');
+  const sourceIds=new Set([...preparation.confirmed,...preparation.toConfirm,...preparation.unknownWithoutAction].map(i=>i.id));
+  const noted=new Set<string>();
+  for(const note of draft.researchNotes??[]){
+    if(!sourceIds.has(note.preparationItemId))throw new TypeError('Unknown research item');
+    if(noted.has(note.preparationItemId))throw new TypeError('Duplicate research item');
+    noted.add(note.preparationItemId);
+  }
   const optionsById=new Map(draft.options.map(o=>[o.id,o]));
   const scenarioIds=new Set<string>();
   const startYears={EARLY:1,YEAR_1:1,YEAR_2:2,YEAR_3:3} as const;
