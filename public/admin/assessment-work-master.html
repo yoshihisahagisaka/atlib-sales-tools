@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>改善パターン管理 | IT経営KAIZEN</title><link rel="stylesheet" href="/css/style.css">
+<script defer src="/admin/assessment-work-master.js"></script></head>
+<body><main class="page" style="max-width:1000px">
+<h1>改善パターン・参考費用マスタ</h1>
+<p>標準文言と判断ポイント・参考費用を管理します。既存案件の確定文言は更新しません。</p>
+<p id="notice" role="status" aria-live="polite"></p>
+<section class="card"><h2>パターン一覧</h2><div class="form-row"><label for="filter">改善対象</label><select id="filter"><option value="">すべて</option></select></div>
+<button id="reload" type="button">再読込</button> <button id="new" type="button">新規追加</button><div id="list"></div></section>
+<section class="card" id="editor" hidden><h2>パターン編集</h2><form id="form">
+<p id="revision"></p>
+<div class="form-row"><label for="id">パターンID</label><input id="id" required maxlength="100" pattern="[A-Z0-9][A-Z0-9_\-]{0,99}"></div>
+<div class="form-row"><label for="target">改善対象</label><select id="target" required></select></div>
+<div class="form-row"><label for="area">領域</label><select id="area"><option value="TECHNOLOGY">技術</option><option value="OPERATION">運用</option><option value="MANAGEMENT">管理</option></select></div>
+<fieldset><legend>改善視点（複数選択可）</legend><div id="lenses"></div></fieldset>
+<div class="form-row"><label for="title">名称</label><input id="title" required maxlength="200"></div>
+<div id="text-fields"></div>
+<div class="form-row"><label for="investmentTargets">投資対象</label><textarea id="investmentTargets" required maxlength="4000" rows="2"></textarea></div>
+<div class="form-row"><label for="guidance">社内向け判断ポイント</label><textarea id="guidance" required maxlength="4000" rows="3"></textarea></div>
+<h3>参考費用（概算・正式見積ではありません）</h3><p>未算定は空欄。0円は費用なしを確認した場合のみ。</p>
+<div id="cost-fields"></div>
+<div class="form-row"><label for="basis">算定条件</label><textarea id="basis" rows="2" maxlength="4000"></textarea></div>
+<div class="form-row"><label for="source">算定根拠・出典</label><textarea id="source" rows="2" maxlength="4000"></textarea></div>
+<div class="form-row"><label for="taxBasis">税区分</label><select id="taxBasis"><option value="">未設定</option><option value="EXCLUDING_TAX">税別</option><option value="INCLUDING_TAX">税込</option></select></div>
+<div class="form-row"><label for="status">確認状態</label><select id="status"><option value="DRAFT">未レビュー</option><option value="REVIEWED">レビュー済み</option></select></div>
+<label><input type="checkbox" id="active"> 有効</label>
+<p><button class="btn" id="save" type="submit">新版を保存</button> <button id="cancel" type="button">閉じる</button></p>
+<p id="error" role="alert"></p>
+</form></section></main></body></html>
