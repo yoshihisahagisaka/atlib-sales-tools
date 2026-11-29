@@ -24,6 +24,20 @@ export const workspaceResearchNoteSchema=z.object({
   progress:z.enum(['NOT_STARTED','COLLECTING','ORGANIZED']),
   summary:text,referenceNote:z.string().max(1000),gapMemo:text,nextCheck:text,
 }).strict();
+// Explicit human analysis inputs, not verification or customer approval.
+const reviewYearSchema=z.object({theme:z.string().max(200),expectedState:text,reassessment:text}).strict();
+const optionAnalysisSchema=z.object({
+  optionId:id,preparationItemIds:z.array(z.string().min(1).max(200)).max(100),
+  causeHypothesis:text,remainingAssumptions:text,
+}).strict();
+const scenarioAnalysisSchema=z.object({
+  scenarioId:id,priority:text,rationale:text,expectedDirection:text,tradeoffs:text,
+  years:z.tuple([reviewYearSchema,reviewYearSchema,reviewYearSchema]),
+}).strict();
+export const workspaceAnalysisSchema=z.object({
+  options:z.array(optionAnalysisSchema).max(100),
+  scenarios:z.array(scenarioAnalysisSchema).max(10),
+}).strict();
 export const workspaceDraftSchema=z.object({
   links:z.array(z.object({preparationItemId:z.string().min(1).max(200),targetKey:target}).strict()).max(100),
   options:z.array(z.object({
@@ -37,6 +51,7 @@ export const workspaceDraftSchema=z.object({
   }).strict()).max(100),
   scenarios:z.array(workspaceScenarioDraftSchema).max(10).optional(),
   researchNotes:z.array(workspaceResearchNoteSchema).max(100).optional(),
+  analysis:workspaceAnalysisSchema.optional(),
 }).strict();
 export const workspaceWriteSchema=z.object({
   selectionId:z.string().uuid(),selectionVersion:z.number().int().positive().max(2147483647),
@@ -74,6 +89,19 @@ export function buildWorkspaceSnapshot(input:WorkspaceDraft,preparation:Preparat
       if(start!==null&&allocation.runningMonths.some((m,i)=>i+1<start&&m!==null&&m!==0))
         throw new TypeError('Running costs before planned start');
     }
+  }
+  const analyzedOptions=new Set<string>(),analyzedScenarios=new Set<string>();
+  for(const analysis of draft.analysis?.options??[]){
+    if(!optionsById.has(analysis.optionId))throw new TypeError('Unknown analysis option');
+    if(analyzedOptions.has(analysis.optionId))throw new TypeError('Duplicate analysis option');
+    analyzedOptions.add(analysis.optionId);
+    if(new Set(analysis.preparationItemIds).size!==analysis.preparationItemIds.length)throw new TypeError('Duplicate analysis source');
+    if(analysis.preparationItemIds.some(id=>!sourceIds.has(id)))throw new TypeError('Unknown analysis source');
+  }
+  for(const analysis of draft.analysis?.scenarios??[]){
+    if(!scenarioIds.has(analysis.scenarioId))throw new TypeError('Unknown analysis scenario');
+    if(analyzedScenarios.has(analysis.scenarioId))throw new TypeError('Duplicate analysis scenario');
+    analyzedScenarios.add(analysis.scenarioId);
   }
   const found=new Map<string,WorkPattern>();
   for(const option of draft.options){
