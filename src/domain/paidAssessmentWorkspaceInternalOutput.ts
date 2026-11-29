@@ -44,7 +44,9 @@ export function buildWorkspaceInternalOutput(snapshot:WorkspaceSnapshot,preparat
   ],[0,1]);
   const optionTitles=new Map(d.options.map(o=>[o.id,val(o.text.title)]));
   const common=unique(d.options.map(o=>o.text.conditions)).filter(c=>d.options.filter(o=>o.text.conditions===c).length>1);
-  if(common.length)section('共通の実現条件','複数案に共通する条件。',[{kind:'PROPOSAL',text:common.join('\n')}]);
+  if(common.length)section('共通の実現条件','同じ条件は一度記載し、適用対象を明示します。',common.map(condition=>({
+    kind:'PROPOSAL',text:condition+'\n適用する改善案：'+d.options.filter(o=>o.text.conditions===condition).map(o=>val(o.text.title)).join('、')
+  })));
   if(d.options.length)section('改善案一覧','編集済みの提案文言。改善の確定・ACT承認ではありません。',d.options.map(o=>({
     kind:'PROPOSAL',text:[val(o.text.title)+'｜'+(o.timing===null?'着手時期未設定':timingLabels[o.timing]),
       val(o.text.description),'採用理由：'+val(o.why),'期待する変化（未検証）：'+val(o.text.expectedChange),
@@ -56,8 +58,21 @@ export function buildWorkspaceInternalOutput(snapshot:WorkspaceSnapshot,preparat
   const readyScenarios=(d.scenarios??[]).filter(s=>s.title.trim()&&s.allocations.length);
   const preview=buildAnnualBudgetPreview({options:d.options.map(({id,timing,initialYen,monthlyYen,taxBasis,basis})=>({id,timing,initialYen,monthlyYen,taxBasis,basis})),scenarios:readyScenarios});
   const previewMap=new Map(preview.scenarios.map(s=>[s.id,s]));
-  for(const s of d.scenarios??[]){
-    const a=analyses.get(s.id),budget=previewMap.get(s.id);
+  if(d.scenarios?.length){
+    const amount=(value:{totalYen:number|null;knownYen:number;unknownCount:number}|null|undefined)=>
+      !value?'未算定':value.totalYen===null?'未算定（入力済み '+money(value.knownYen)+'）':money(value.totalYen);
+    const comparison=d.scenarios.flatMap((s,index)=>{
+      const budget=previewMap.get(s.id),title='案'+(index+1)+'｜'+val(s.title);
+      return [
+        {kind:'PROPOSAL' as const,text:title+'：内部試算・根拠未審査（'+taxLabel(budget?.taxBasis??null)+'）'},
+        {kind:'PROPOSAL' as const,text:budget?budget.years.map(y=>y.year+'年目 '+amount(y.annual)).join('\n')+'\n3年間 '+money(budget.threeYearYen):'内部試算：シナリオ未完成のため未算定'},
+        {kind:'UNKNOWN' as const,text:budget?.issues.length?'算定上の確認事項：'+budget.issues.map(x=>issueLabels[x]||x).join('、'):'算定根拠と実施条件の審査が必要。'},
+      ];
+    });
+    section('シナリオ別投資予算','未審査の概算比較。異なる税区分の案を同条件として比較しません。',comparison,comparison.map((_,i)=>i));
+  }
+  for(const [index,s] of (d.scenarios??[]).entries()){
+    const a=analyses.get(s.id);
     const title=val(s.title);
     const list=(year:number)=>s.allocations.map(x=>d.options.find(o=>o.id===x.optionId)!).filter(o=>o.timing!==null&&({EARLY:1,YEAR_1:1,YEAR_2:2,YEAR_3:3})[o.timing]===year).map(o=>optionTitles.get(o.id)!);
     const items:Array<{kind:DeliverableStatement['kind'];text:string}>=[
@@ -65,12 +80,10 @@ export function buildWorkspaceInternalOutput(snapshot:WorkspaceSnapshot,preparat
       {kind:'PROPOSAL',text:'採用理由：'+val(a?.rationale)+'\n制約：'+val(a?.tradeoffs)},
       {kind:'EXPECTED_CHANGE',text:val(a?.expectedDirection)},
       ...[1,2,3].map(year=>({kind:'PROPOSAL' as const,text:year+'年目｜'+val(a?.years[year-1]?.theme)+'\n取り組み：'+(list(year).join('、')||'着手予定なし')+'\n到達状態（未検証）：'+val(a?.years[year-1]?.expectedState)+'\n再判断事項：'+val(a?.years[year-1]?.reassessment)})),
-      {kind:'PROPOSAL',text:budget?'内部試算・根拠未審査（'+taxLabel(budget.taxBasis)+'）：'+budget.years.map(y=>y.year+'年目 '+money(y.annual?.totalYen??null)).join('／')+'／3年間 '+money(budget.threeYearYen):'内部試算：シナリオ未完成のため未算定'},
-      {kind:'UNKNOWN',text:budget?.issues.length?'算定上の確認事項：'+budget.issues.map(x=>issueLabels[x]||x).join('、'):'算定根拠と実施条件の審査が必要。'},
     ];
     const unplaced=s.allocations.filter(x=>d.options.find(o=>o.id===x.optionId)!.timing===null);
     if(unplaced.length)items.push({kind:'UNKNOWN',text:'未配置：'+unplaced.map(x=>optionTitles.get(x.optionId)).join('、')});
-    section('シナリオ・年度計画','着手時期に基づく計画候補。後年度は再判断。',items,[0,2,3,4,5,6,7,...(unplaced.length?[8]:[])]);
+    section('案'+(index+1)+'｜年度別改善計画','着手時期に基づく計画候補。後年度は再判断。',items,items.map((_,i)=>i));
   }
   if(!d.scenarios?.length)section('シナリオ・年度計画','未作成。',[{kind:'UNKNOWN',text:'比較する改善シナリオと年度別計画を作成してください。'}],[0]);
   const pending=review.options.filter(o=>o.issues.length).map(o=>val(o.title));
@@ -104,12 +117,24 @@ export function buildWorkspaceInternalSlides(output:ReturnType<typeof buildWorks
     }
     for(const id of selection.statementIds){
       const s=original.get(id)!;
-      const chars=Array.from(s.text);
-      for(let i=0;i<chars.length;i+=85){
-        const statement={...structuredClone(s),id:s.id+'-part-'+i,text:chars.slice(i,i+85).join('')};
-        if(!statement.text.trim())continue;
+      // Prefer original line boundaries; keep each fragment within the existing
+      // renderer limit. No content is silently dropped.
+      const parts:string[]=[];
+      for(const line of s.text.split(/\r?\n/)){
+        const chars=Array.from(line);
+        for(let i=0;i<chars.length;i+=85){
+          const part=chars.slice(i,i+85).join('');
+          if(part.trim())parts.push(part);
+        }
+      }
+      for(const [i,part] of parts.entries()){
+        const statement={...structuredClone(s),id:s.id+'-part-'+i,text:part};
         statements.push(statement);section.statementIds=[...section.statementIds,statement.id];
-        slides.push({sectionId:section.id,statementIds:[statement.id]});
+        const last=slides[slides.length-1];
+        const size=last?.statementIds.reduce((n,id)=>n+Array.from(statements.find(x=>x.id===id)!.text).length,0)??0;
+        if(last&&last.sectionId===section.id&&last.statementIds.length<4&&size+Array.from(part).length<=240){
+          last.statementIds=[...last.statementIds,statement.id];
+        }else slides.push({sectionId:section.id,statementIds:[statement.id]});
       }
     }
   }

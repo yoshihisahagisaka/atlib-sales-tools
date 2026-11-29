@@ -1,0 +1,6 @@
+# Integrated Consultant Work Tool candidate
+Baseline #157 9bd25c18afe176ba15812fa3ce2cd2f818e75624 (source validation pending); #156 verified 159/159.
+- Reuse private staff-owned standalone budget drafts; explicit import preview on exact owner-scoped revision, copy lines/tax/independent totals incl null/0, source memo only (not authenticated evidence). No implicit months, no source mutation or synchronization. Case save remains existing versioned path.
+- Saved preparation links to workspace only when server validates selection and workspace is enabled. In-page section navigation and standalone calculator link.
+- Internal Word/PPTX: common identical conditions once with applicability; consolidated provisional annual investment comparisons; distinct scenario/annual sections; PPTX groups bounded fragments by section without truncation. Existing renderers and guardrails retained. Not formal customer output or verified estimate.
+- Candidate SQL outside migrations; all source/PG16/browser/Office binary tests run in a single operator invocation on disposable environment. Visual Office inspection remains human acceptance unless an available local renderer is used. No shared DB, production, merge, R6 grants, or flag activation. No invented FACTACT API; authorized evidence resolution and customer release remain separate gates.
