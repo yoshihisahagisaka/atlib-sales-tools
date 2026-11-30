@@ -1080,7 +1080,8 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
       const row=[s.id+' '+s.title+'\n'+s.tax,...s.years.map(y=>y.annual),s.total];let x=.8;
       for(const [j,w] of columns.entries()){const y=2.43+i*1.03;rect(slide,x,y,w,1.03,j===4?'E8EFF5':'FFFFFF');text(slide,excerpt(row[j]!,j===0?65:42),x+.04,y+.06,w-.08,.91,j===4?18:15,j===4,'31566F');x+=w;}
     }
-    text(slide,'未算定・税区分混在・共通費用の確認不足を補完しません。',.8,5.75,11.7,.62,14,false,'9C0006');
+    const issues=batch.map(s=>s.id+'：'+(s.budgetIssues.join('、')||'算定根拠の審査が必要')).join('\n');
+    text(slide,excerpt(issues,180),.8,5.60,11.7,1.0,14,false,'9C0006');
     notes(slide,batch.flatMap(s=>[s.id+' '+s.title,s.tax,...s.years.map(y=>y.year+'年目 初期 '+y.initial+' 運用 '+y.running+' 合計 '+y.annual),'3年間 '+s.total,'算定上の確認：'+(s.budgetIssues.join('、')||'根拠の審査が必要')]));
   }
   if(layout.scenarios.length){

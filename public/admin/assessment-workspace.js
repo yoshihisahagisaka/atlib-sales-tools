@@ -451,7 +451,7 @@ function invalidateReview(){
   reviewSequence++;by('review-results').replaceChildren();by('output-status').textContent='';
   by('review-status').textContent='入力変更後は保存してから確認してください。';
 }
-function analysisChanged(){analysisDataPresent=true;dirty=true;editSequence++;invalidateReview();}
+function analysisChanged(){analysisDataPresent=true;dirty=true;editSequence++;invalidateReview();renderWorkSummary();}
 function addOptionAnalysis(d){
   const detail=el('details');detail.append(el('summary','審査準備：関連調査・原因仮説'));
   detail.append(el('p','関連する調査対象を明示的に選択します。選択によって確認済み事実にはなりません。'));
