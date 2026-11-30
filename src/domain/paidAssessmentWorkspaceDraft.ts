@@ -52,6 +52,7 @@ export const workspaceDraftSchema=z.object({
   scenarios:z.array(workspaceScenarioDraftSchema).max(10).optional(),
   researchNotes:z.array(workspaceResearchNoteSchema).max(100).optional(),
   analysis:workspaceAnalysisSchema.optional(),
+  viewTarget:target.optional(),
 }).strict();
 export const workspaceWriteSchema=z.object({
   selectionId:z.string().uuid(),selectionVersion:z.number().int().positive().max(2147483647),

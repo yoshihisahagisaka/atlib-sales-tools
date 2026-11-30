@@ -174,3 +174,12 @@ test('analysis rejects foreign and duplicate references and any asserted review 
   const option=input.analysis!.options[0]!;
   assert.equal(workspaceWriteSchema.safeParse({...write,draft:{...input,analysis:{...input.analysis,options:[{...option,reviewState:'REVIEWABLE'}]}}}).success,false);
 });
+
+test('workspace resume target is optional, validated and does not change legacy snapshots',()=>{
+  const legacy=buildWorkspaceSnapshot(draft,view.preparation!,[pattern]);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy.draft,'viewTarget'),false);
+  const next=buildWorkspaceSnapshot({...draft,viewTarget:'IDENTITY'},view.preparation!,[pattern]);
+  assert.equal(next.draft.viewTarget,'IDENTITY');
+  assert.deepEqual(buildWorkspaceSnapshot(JSON.parse(JSON.stringify(next.draft)),view.preparation!,[],next.patterns),next);
+  assert.equal(workspaceWriteSchema.safeParse({...write,draft:{...draft,viewTarget:'invalid'}}).success,false);
+});

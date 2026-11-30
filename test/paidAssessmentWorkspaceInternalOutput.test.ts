@@ -56,3 +56,36 @@ test('multiple scenario output groups comparison once and keeps shared condition
   assert.ok(ppt.slides.some(s=>s.statementIds.length>1));
   assert.ok(ppt.slides.every(s=>s.statementIds.length<=4));
 });
+
+test('quality layout renders multi-alternative Word tables and compact executive roadmap',async()=>{
+  const d=structuredClone(draft);d.options[1]!.text={...d.options[1]!.text,title:'追加整備'};
+  d.scenarios!.push({id:'second',title:'現状活用',sharedCostsReviewed:true,allocations:[{optionId:'a',runningMonths:[6,0,0]}]});
+  d.analysis!.scenarios.push({...d.analysis!.scenarios[0]!,scenarioId:'second',priority:'既存活用',rationale:'費用を抑える',tradeoffs:'追加確認'});
+  const output=buildWorkspaceInternalOutput(buildWorkspaceSnapshot(d,prep,[]),prep,4,'架空企業');
+  assert.equal(output.layout.scenarios.length,2);
+  assert.deepEqual(output.layout.scenarios.map(s=>s.total),['1,450,000円','520,000円']);
+  assert.equal(output.layout.common.length,1);assert.equal(output.layout.common[0]!.appliesTo.length,2);
+  const word=await renderPaidAssessmentWordDraft(output.assessment,output.layout);
+  const ppt=await renderPaidAssessmentExecutiveSlidesDraft({assessment:output.assessment,slides:[]},output.layout);
+  assert.equal(word.readiness,'NEEDS_CONFIRMATION');assert.equal(ppt.readiness,'NEEDS_CONFIRMATION');
+  const doc=xml(word.bytes),slides=xml(ppt.bytes);
+  assert.ok(doc.includes('<w:tbl>'));assert.ok(doc.includes('1,450,000円'));assert.ok(doc.includes('520,000円'));
+  assert.ok(!doc.includes('SOURCE_NOT_PROVIDED'));assert.ok(!doc.includes('根拠参照：未提示'));
+  assert.ok(slides.includes('シナリオの違い・判断条件'));assert.ok(slides.includes('3年間の改善ロードマップ'));
+  assert.ok(slides.includes('1,450,000円'));assert.ok(slides.includes('520,000円'));assert.ok(ppt.slideCount<=9);
+  assert.ok(!slides.includes('PRIVATE_RESEARCH_SENTINEL'));assert.ok(!doc.includes('PRIVATE_RESEARCH_SENTINEL'));
+});
+test('quality layout preserves mixed-tax unknowns and explicit excerpt notes for long content',async()=>{
+  const d=structuredClone(draft);d.options[1]!.taxBasis='INCLUDING_TAX';d.options[0]!.initialYen=null;
+  const long='長文の確認事項'.repeat(60)+'END_OF_LONG_TEXT';
+  d.analysis!.scenarios[0]!.years[0]!.expectedState=long;
+  const output=buildWorkspaceInternalOutput(buildWorkspaceSnapshot(d,prep,[]),prep,5,'架空企業');
+  assert.equal(output.layout.scenarios[0]!.total,'未算定');
+  assert.ok(output.layout.scenarios[0]!.budgetIssues.includes('税区分混在'));
+  assert.ok(output.layout.scenarios[0]!.years.every(y=>y.annual==='未算定'));
+  const doc=await renderPaidAssessmentWordDraft(output.assessment,output.layout);
+  const ppt=await renderPaidAssessmentExecutiveSlidesDraft({assessment:output.assessment,slides:[]},output.layout);
+  const pptXml=xml(ppt.bytes);
+  assert.ok(xml(doc.bytes).includes('END_OF_LONG_TEXT'));assert.ok(pptXml.includes('END_OF_LONG_TEXT'));
+  assert.ok(pptXml.includes('詳細はノート'));assert.ok(pptXml.includes('税区分混在'));
+});
