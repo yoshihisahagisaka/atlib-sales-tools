@@ -108,7 +108,7 @@ export function buildWorkspaceInternalOutput(snapshot:WorkspaceSnapshot,preparat
   const checkText=(issues:string[])=>issues.map(i=>checks[i]??'追加確認').join('、');
   const layout={
     kind:'WORKSPACE_INTERNAL_LAYOUT' as const,version,goal:preparation.future.statement,
-    options:d.options.map(o=>({id:ids.get(o.id)!,title:val(o.text.title),timing:o.timing===null?'未配置':timingLabels[o.timing],
+    options:d.options.map(o=>({id:ids.get(o.id)!,title:val(o.text.title),area:o.area==='TECHNOLOGY'?'技術':o.area==='OPERATION'?'運用':o.area==='MANAGEMENT'?'管理':'未分類',timing:o.timing===null?'未配置':timingLabels[o.timing],
       description:val(o.text.description),why:val(o.why),expected:val(o.text.expectedChange),verification:val(o.text.verificationApproach),
       conditions:common.includes(o.text.conditions)?'共通条件欄を参照':val(o.text.conditions),risks:val(o.text.risks),
       initial:money(o.initialYen),monthly:money(o.monthlyYen),tax:taxLabel(o.taxBasis)})),
