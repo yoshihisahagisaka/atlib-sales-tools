@@ -69,6 +69,8 @@ test('reviewed presentation rejects incomplete review, missing budget evidence a
   assert.throws(()=>buildReviewedWorkspacePresentation(f.snapshot,f.preparation,1,f.review,{summary:'',decisionQuestions:[]}),/editorial/);
   await assert.rejects(renderPaidAssessmentWordDraft({...good.assessment,customerLabel:'別の案件'},good.layout),/source mismatch/);
   await assert.rejects(renderPaidAssessmentExecutiveSlidesDraft({assessment:{...good.assessment,customerLabel:'別の案件'},slides:[]},good.layout),/source mismatch/);
+  const tampered=structuredClone(good.layout);tampered.scenarios[0]!.total='1円';
+  await assert.rejects(renderPaidAssessmentWordDraft(good.assessment,tampered),/source mismatch/);
   assert.equal(good.projection.readiness,'REVIEWABLE_DRAFT');
   assert.equal(good.assessment.decisions.decisions.length,0);
   assert.deepEqual(good.layout.reviewed!.deltas.map(d=>d.amount),['2,420,000円','1,560,000円']);

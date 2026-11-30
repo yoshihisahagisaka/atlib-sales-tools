@@ -19,6 +19,8 @@ type ReviewedPresentation={
   evidence:Array<{source:string;appliesTo:string[]}>;
 };
 export type WorkspacePresentationLayout=WorkspaceInternalLayout&{reviewed?:ReviewedPresentation};
+// Only layouts constructed in this trusted boundary may enter reviewed mode.
+const reviewedLayouts=new WeakMap<WorkspacePresentationLayout,string>();
 
 /** Trusted server-side boundary, exactly like connectWorkspaceReview. The caller
  * MUST independently authorize and resolve every evidence reference and human
@@ -48,7 +50,8 @@ export function buildReviewedWorkspacePresentation(snapshot:WorkspaceSnapshot,pr
     record(g.current.source,g.id+' 現状');record(g.futureCriterion.source,g.id+' 目指す未来');
     const causes=assessment.causes.hypotheses.filter(c=>c.gapId===g.id);
     for(const c of causes)for(const e of c.evidence)record(e.source,c.id+' '+e.relation);
-    return {id:g.id,area:areas[g.area],current:g.current.statement,gap:g.comparison.statement,
+    const state=g.current.verification==='VERIFIED_REFERENCE'?'確認済み事実への参照':g.current.verification==='UNVERIFIED_STATEMENT'?'未検証の申告':'未確認';
+    return {id:g.id,area:areas[g.area],current:state+'：'+g.current.statement,gap:(g.state==='CONFIRMED_DIFFERENCE'?'差分確認：':g.state==='NO_DIFFERENCE_IDENTIFIED'?'差分なし：':'差分要確認：')+g.comparison.statement,
       causes:causes.map(c=>c.statement+'（'+(c.state==='HYPOTHESIS_WITH_VERIFIED_SUPPORT'?'裏付けあり・仮説':'要確認の仮説')+'）'),
       sources:[sourceLabel(g.current.source),...causes.flatMap(c=>c.evidence.map(e=>sourceLabel(e.source)))]};
   });
@@ -63,7 +66,7 @@ export function buildReviewedWorkspacePresentation(snapshot:WorkspaceSnapshot,pr
     const reviewedScenario=assessment.scenarios.scenarios.find(x=>x.id===id);
     const source=input.scenarios.find(x=>x.scenarioId===id);
     if(!p||!plan||!reviewedScenario||!source||p.threeYearYen===null||
-      plan.threeYearYen?.min!==p.threeYearYen||plan.threeYearYen.max!==p.threeYearYen||
+      plan.threeYearYen?.min!==p.threeYearYen||plan.threeYearYen?.max!==p.threeYearYen||
       plan.years.some((y,i)=>y.annualYen?.min!==p.years[i]!.annual?.totalYen||y.annualYen?.max!==p.years[i]!.annual?.totalYen))
       throw new TypeError('Reviewed budget mismatch');
     return {...s,priority:reviewedScenario.managementPriority.statement,rationale:reviewedScenario.rationale,
@@ -90,6 +93,7 @@ export function buildReviewedWorkspacePresentation(snapshot:WorkspaceSnapshot,pr
     deltas,evidence:[...evidence.entries()].map(([source,labels])=>({source,appliesTo:[...labels]})),
   };
   const layout:WorkspacePresentationLayout={...base,scenarios,pending:[],reviewed};
+  reviewedLayouts.set(layout,contentHash(layout));
   return {assessment,projection,layout};
 }
 
@@ -98,7 +102,7 @@ export function buildReviewedWorkspacePresentation(snapshot:WorkspaceSnapshot,pr
 export function assertWorkspacePresentation(input:DeliverableProjectionInput,projection:DeliverableProjection,layout:WorkspacePresentationLayout):void{
   if(layout.kind!=='WORKSPACE_INTERNAL_LAYOUT'||JSON.stringify(layout).length>1_000_000)throw new TypeError('Invalid internal workspace layout');
   if(layout.reviewed){
-    if(projection.readiness!=='REVIEWABLE_DRAFT'||!projection.futureComparison||layout.reviewed.assessmentHash!==contentHash(input))
+    if(projection.readiness!=='REVIEWABLE_DRAFT'||!projection.futureComparison||layout.reviewed.assessmentHash!==contentHash(input)||reviewedLayouts.get(layout)!==contentHash(layout))
       throw new TypeError('Reviewed presentation source mismatch');
   }else if(projection.readiness!=='NEEDS_CONFIRMATION'||projection.futureComparison!==undefined)throw new TypeError('Invalid unreviewed workspace layout');
 }

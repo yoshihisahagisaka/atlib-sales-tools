@@ -871,7 +871,7 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
     blocks.push(sub('現状・GAP・原因仮説'));
     for(const area of ['技術','運用','管理']){
       const rows=review.analysis.filter(a=>a.area===area);
-      if(rows.length)blocks.push(sub(area),table(['確認された現状（参照ID）','経営課題・GAP','原因仮説'],rows.map(a=>[a.id+'\n'+a.current,a.gap,a.causes.join('\n')||'仮説未設定']),[3200,3200,3200]));
+      if(rows.length)blocks.push(sub(area),table(['現状と確認状態（参照ID）','経営課題・GAP','原因仮説'],rows.map(a=>[a.id+'\n'+a.current,a.gap,a.causes.join('\n')||'仮説未設定']),[3200,3200,3200]));
     }
   }
   blocks.push(heading('2. 改善提案'));

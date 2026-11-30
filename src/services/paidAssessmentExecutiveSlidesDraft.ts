@@ -1099,8 +1099,8 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLa
     }
   }
   rows('具体的な改善施策・効果確認（目標）',layout.options.map(o=>({
-    label:o.area+'｜'+o.id+' '+o.title,main:o.description,detail:'効果確認：'+o.verification,
-    notes:['採用理由：'+o.why,'期待する変化：'+o.expected,'実現条件：'+o.conditions,'リスク：'+o.risks]
+    label:o.area+'｜'+o.id+' '+o.title,main:o.description,detail:'期待：'+o.expected+' ／ 効果確認：'+o.verification,
+    notes:['採用理由：'+o.why,'実現条件：'+o.conditions,'リスク：'+o.risks]
   })));
   const shared=layout.scenarios.length>1?layout.scenarios[0]!.options.filter(o=>layout.scenarios.every(s=>s.options.includes(o))):[];
   for(let offset=0;offset<layout.scenarios.length;offset+=3){
@@ -1168,6 +1168,7 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLa
   const roadmaps=review?.recommendation?[layout.scenarios[review.recommendation.scenarioIndex]!]:layout.scenarios;
   for(const s of roadmaps){
     const slide=make(s.id+'｜3年間の改善ロードマップ');
+    if(review?.recommendation)text(slide,'推奨案（未決定）・他案は改善計画書を参照',.8,6.69,11.5,.28,11,false,'31566F');
     text(slide,excerpt(s.title+' ｜ '+s.priority,100),.8,1.25,11.7,.53,17,true,'31566F');
     for(const [i,y] of s.years.entries()){
       const x=.8+i*3.94,w=3.82;
