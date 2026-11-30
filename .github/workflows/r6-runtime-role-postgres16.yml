@@ -1,0 +1,47 @@
+name: r6-runtime-role-postgres16
+
+on:
+  pull_request:
+    paths:
+      - 'test/runtimeRoleLeastPrivilege.postgres.test.cjs'
+      - '.github/workflows/r6-runtime-role-postgres16.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  restricted-runtime-pg16:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      pg16:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: r6_role_test
+        ports:
+          - 55439:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d r6_role_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact reviewed SHA
+        env:
+          REVIEWED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Isolated legacy owner and restricted runtime acceptance
+        env:
+          RUN_R6_ROLE_PG16: '1'
+        run: node --test test/runtimeRoleLeastPrivilege.postgres.test.cjs
