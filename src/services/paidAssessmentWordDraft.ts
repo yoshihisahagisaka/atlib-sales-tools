@@ -1,3 +1,4 @@
+import type {WorkspaceInternalLayout} from '../domain/paidAssessmentWorkspaceInternalOutput';
 import {
   buildScenarioPlanDisplay,
   type ScenarioPlanDisplay,
@@ -842,11 +843,73 @@ function comparisonBlocks(
   return { body, evidence, characters };
 }
 
+
+// Workspace-specific presentation only. The existing D1 projection, readiness,
+// general renderer contract and evidence-backed comparison remain unchanged.
+function workspaceWordBlocks(layout:WorkspaceInternalLayout):WordBlock[]{
+  const blocks:WordBlock[]=[];
+  const heading=(text:string)=>new Paragraph({text,heading:HeadingLevel.HEADING_1,keepNext:true,spacing:{before:240,after:140}});
+  const sub=(text:string)=>new Paragraph({text,heading:HeadingLevel.HEADING_2,keepNext:true,spacing:{before:200,after:100}});
+  const paragraph=(text:string)=>new Paragraph({children:textRuns(text),spacing:{after:120,line:300}});
+  function table(headers:string[],rows:string[][],widths:number[]){
+    const row=(values:string[],header=false)=>new TableRow({
+      ...(header?{tableHeader:true}:{}),
+      cantSplit:values.every(v=>v.length<=240),
+      children:values.map((value,i)=>new TableCell({width:{size:widths[i]!,type:WidthType.DXA},
+        ...(header?{shading:{fill:'E8EFF5'}}:{}),margins:{top:80,bottom:80,left:100,right:100},
+        children:[new Paragraph({children:textRuns(value,{bold:header}),spacing:{after:60,line:280}})]}))
+    });
+    return new Table({width:{size:widths.reduce((a,b)=>a+b,0),type:WidthType.DXA},layout:TableLayoutType.FIXED,columnWidths:widths,rows:[row(headers,true),...rows.map(values=>row(values))]});
+  }
+  blocks.push(heading('1. 目指す未来'),paragraph(layout.goal),
+    paragraph('無料診断から引き継いだ経営上の意向です。以下の改善案・期待効果・投資額は未審査であり、正式な顧客提出には根拠確認と承認が必要です。'));
+  blocks.push(heading('2. 改善提案'));
+  if(!layout.options.length)blocks.push(paragraph('改善案は未作成です。'));
+  else{
+    blocks.push(table(['改善案','着手時期','初期費用','月額費用','税区分'],layout.options.map(o=>[o.id+' '+o.title,o.timing,o.initial,o.monthly,o.tax]),[3500,1700,1600,1600,1200]));
+    if(layout.common.length){
+      blocks.push(sub('共通の実現条件'),table(['条件','適用対象'],layout.common.map(c=>[c.condition,c.appliesTo.join('\n')]),[5300,4300]));
+    }
+    for(const o of layout.options){
+      blocks.push(sub(o.id+'｜'+o.title),
+        table(['項目','内容'],[['提案',o.description],['採用理由',o.why],['期待する変化（未検証）',o.expected],['効果確認',o.verification],['実現条件',o.conditions],['リスク',o.risks]],[2200,7400]));
+    }
+  }
+  blocks.push(heading('3. シナリオ比較・投資予算'),paragraph('内部試算・根拠未審査。初期費用は着手年度に計上し、ランニング費用は入力した発生月数から算定。税区分が異なる案を同条件として比較しません。'));
+  if(!layout.scenarios.length)blocks.push(paragraph('シナリオ未作成。'));
+  else{
+    blocks.push(table(['シナリオ・税区分','1年目','2年目','3年目','3年間合計'],layout.scenarios.map(s=>[s.id+' '+s.title+'\n'+s.tax,...s.years.map(y=>y.annual),s.total]),[3200,1500,1500,1500,1900]));
+    const all=new Map<string,string>();
+    for(const s of layout.scenarios)for(const id of s.options)all.set(id,id);
+    const commonOptions=[...all.keys()].filter(id=>layout.scenarios.every(s=>s.options.includes(id)));
+    if(commonOptions.length)blocks.push(sub('全シナリオ共通の改善案'),paragraph(commonOptions.join('、')));
+    blocks.push(table(['シナリオ','個別の採用案・判断条件'],layout.scenarios.map(s=>[s.id+' '+s.title,
+      ['固有の採用案：'+(s.options.filter(o=>!commonOptions.includes(o)).join('、')||'なし'),
+        '経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs,
+        '算定上の確認：'+(s.budgetIssues.join('、')||'算定根拠の審査が必要')].join('\n')]),[2400,7200]));
+  }
+  blocks.push(heading('4. 年度別改善計画'),paragraph('着手時期に基づく計画候補です。後年度は再判断します。到達状態は期待する状態であり、実績ではありません。'));
+  for(const s of layout.scenarios){
+    blocks.push(sub(s.id+'｜'+s.title),table(['年度','テーマ・取り組み','到達状態・再判断','初期／運用／合計'],s.years.map(y=>[y.year+'年目',
+      y.theme+'\n'+(y.activities.join('、')||'新規着手予定なし'),
+      y.expected+'\n再判断：'+y.reassessment,
+      '初期 '+y.initial+'\n運用 '+y.running+'\n合計 '+y.annual]),[1000,3300,3300,2000]));
+    if(s.unplaced.length)blocks.push(paragraph('着手時期未配置：'+s.unplaced.join('、')));
+  }
+  blocks.push(heading('5. 審査・確認事項'),paragraph('根拠審査・ACT審査・算定根拠確認・顧客判断は未承認です。確認対象は以下に集約します。'));
+  if(layout.pending.length)blocks.push(table(['対象','確認事項'],layout.pending.map(p=>[p.label,p.text]),[3300,6300]));
+  blocks.push(sub('参照元'),paragraph('経営上の意向：'+layout.futureSource.kind+' / '+layout.futureSource.id+' / version '+layout.futureSource.version),
+    paragraph('改善提案と概算投資額の根拠は未審査。保存版 v'+layout.version+' の内部確認資料です。'));
+  return blocks;
+}
+
 export async function renderPaidAssessmentWordDraft(
   input: DeliverableProjectionInput,
+  workspaceLayout?:WorkspaceInternalLayout,
 ): Promise<PaidAssessmentWordDraft> {
   const projection = buildPaidAssessmentDeliverableProjection(input);
   enforceRenderSize(input);
+  if(workspaceLayout&&(workspaceLayout.kind!=='WORKSPACE_INTERNAL_LAYOUT'||projection.readiness!=='NEEDS_CONFIRMATION'||projection.futureComparison!==undefined||JSON.stringify(workspaceLayout).length>MAX_TEXT_CHARACTERS))throw new TypeError('Invalid internal workspace layout');
 
   const comparison = projection.futureComparison === undefined
     ? undefined
@@ -917,6 +980,10 @@ export async function renderPaidAssessmentWordDraft(
     }),
   ];
 
+  if(workspaceLayout){
+    children.push(bodyParagraph('根拠未審査・顧客提出不可。確認事項は末尾に集約しています。'));
+    children.push(...workspaceWordBlocks(workspaceLayout));
+  }else{
   if (projection.reviewReasons.length === 0) {
     children.push(bodyParagraph('正式承認・顧客納品前'));
   } else {
@@ -995,6 +1062,8 @@ export async function renderPaidAssessmentWordDraft(
     children.push(...comparison.evidence);
   }
 
+  }
+
   const document = new Document({
     styles: {
       default: {
@@ -1005,14 +1074,14 @@ export async function renderPaidAssessmentWordDraft(
         title: {
           run: {
             font: 'Yu Gothic',
-            color: comparison === undefined ? '000000' : '31566F',
+            color: comparison === undefined && !workspaceLayout ? '000000' : '31566F',
             bold: true,
           },
         },
         heading1: {
           run: {
             font: 'Yu Gothic',
-            color: comparison === undefined ? '000000' : '31566F',
+            color: comparison === undefined && !workspaceLayout ? '000000' : '31566F',
             bold: true,
           },
         },
