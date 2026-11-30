@@ -83,7 +83,7 @@ test('R6-A legacy owner + separate migration + restricted runtime (PostgreSQL 16
     await run.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
     const snap=randomUUID(),audit=randomUUID();
     await run.query("INSERT INTO it_management_diagnosis_original_survey_snapshot_v2(id,case_id,survey_version,entry_channel,answered_by_role,answers_json,submitted_at,content_hash) VALUES($1,$2,'v2','CUSTOMER_SELF','CUSTOMER','{}'::jsonb,now(),$3)",[snap,caseId,'a'.repeat(64)]);
-    await run.query("INSERT INTO it_management_diagnosis_test_case_designation_audit(id,case_id,action,actor_user_id) VALUES($1,$2,'DESIGNATED','r6')",[audit,caseId]);
+    await run.query("INSERT INTO it_management_diagnosis_test_case_designation_audit(id,case_id,action,actor_user_id,reason) VALUES($1,$2,'DESIGNATED','r6','r6 synthetic verification')",[audit,caseId]);
     const initiative=randomUUID();
     await run.query("INSERT INTO marketing_initiative(initiative_id,initiative_name,service_key,utm_source,created_by,updated_by) VALUES($1,'R6','IT_KAIZEN','synthetic','r6','r6')",[initiative]);
     await run.query('UPDATE marketing_initiative SET is_active=false WHERE initiative_id=$1',[initiative]);
