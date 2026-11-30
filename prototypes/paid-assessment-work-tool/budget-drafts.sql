@@ -13,8 +13,11 @@ CREATE TABLE paid_assessment_budget_draft_v1 (
   FOREIGN KEY(copied_from_id,copied_from_version) REFERENCES paid_assessment_budget_draft_v1(budget_id,version) ON DELETE RESTRICT
 );
 CREATE INDEX assessment_budget_owner_current_idx ON paid_assessment_budget_draft_v1(owner_email,budget_id,version DESC);
-CREATE FUNCTION prevent_assessment_budget_draft_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN RAISE EXCEPTION 'Assessment budget draft is append-only'; END; $;
+CREATE FUNCTION prevent_assessment_budget_draft_mutation() RETURNS trigger LANGUAGE plpgsql AS $budget_immutable$
+BEGIN
+  RAISE EXCEPTION 'Assessment budget draft is append-only';
+END;
+$budget_immutable$;
 CREATE TRIGGER assessment_budget_draft_immutable BEFORE UPDATE OR DELETE ON paid_assessment_budget_draft_v1
 FOR EACH ROW EXECUTE FUNCTION prevent_assessment_budget_draft_mutation();
 -- Grants: reconcile least privilege separately. No production changes here.

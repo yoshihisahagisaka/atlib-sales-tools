@@ -79,6 +79,13 @@ test('standalone budget write API rejects anonymous, cross-site, malformed and s
     assert.equal((await post('/'+id+'/revisions',{expectedVersion:2,input})).status,409);
     assert.equal((await post('/'+id+'/revisions',{expectedVersion:1,input})).status,200);
     assert.equal((await post('/'+id+'/duplicate',{expectedVersion:1,title:'複製'})).status,201);
+    const preview=await post('/'+id+'/import-preview',{expectedVersion:1});
+    assert.equal(preview.status,200);
+    const imported=await preview.json() as {source:{id:string;version:number};budget:{initial:{totalYen:number|null};monthly:{totalYen:number|null}}};
+    assert.equal(imported.source.id,id);assert.equal(imported.source.version,1);
+    assert.equal(imported.budget.initial.totalYen,0);assert.equal(imported.budget.monthly.totalYen,null);
+    assert.equal((await post('/'+id+'/import-preview',{expectedVersion:2})).status,409);
+    assert.equal((await post('/'+id+'/import-preview',{expectedVersion:1,owner:actor})).status,400);
     assert.deepEqual(calls,['create','save','duplicate']);
   }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 });

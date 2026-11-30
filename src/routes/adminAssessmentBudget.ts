@@ -52,5 +52,16 @@ export function createAdminAssessmentBudgetRouter(drafts?:BudgetDraftStore){
     if(!id.success||!body.success){res.status(400).json({error:'INVALID_BUDGET'});return;}
     try{res.status(201).json({saved:await drafts!.duplicate(req.staffEmail!,id.data,body.data.expectedVersion,body.data.title)});}catch(e){reply(res,e);}
   });
+  // Copies an exact owner-scoped saved revision as an unreviewed estimate.
+  // This endpoint cannot mutate an Assessment or assert evidence.
+  router.post('/drafts/:id/import-preview',async(req,res)=>{
+    const id=uuid.safeParse(req.params.id),body=z.object({expectedVersion:z.number().int().positive().max(2147483647)}).strict().safeParse(req.body);
+    if(!id.success||!body.success){res.status(400).json({error:'INVALID_BUDGET'});return;}
+    try{
+      const saved=await drafts!.latest(req.staffEmail!,id.data);
+      if(saved.version!==body.data.expectedVersion){res.status(409).json({error:'BUDGET_VERSION_CONFLICT'});return;}
+      res.json({source:{id:saved.id,version:saved.version,title:saved.input.title},budget:calculateBudget(saved.input)});
+    }catch(e){reply(res,e);}
+  });
   return router;
 }

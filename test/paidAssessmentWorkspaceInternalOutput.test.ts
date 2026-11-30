@@ -41,3 +41,18 @@ test('both existing real renderers generate internal drafts from saved input',as
     assert.ok(!xml(f.bytes).includes('PRIVATE_RESEARCH_SENTINEL'));
   }
 });
+
+test('multiple scenario output groups comparison once and keeps shared condition applicability',()=>{
+  const d=structuredClone(draft);d.options[1]!.text={...d.options[1]!.text,title:'追加整備'};d.scenarios!.push({id:'second',title:'現状活用',sharedCostsReviewed:true,allocations:[{optionId:'a',runningMonths:[6,0,0]}]});
+  const output=buildWorkspaceInternalOutput(buildWorkspaceSnapshot(d,prep,[]),prep,4,'架空企業');
+  const comparison=output.assessment.sections.find(s=>s.title==='シナリオ別投資予算')!;
+  const rows=output.assessment.statements.filter(s=>comparison.statementIds.includes(s.id)).map(s=>s.text).join('\n');
+  assert.ok(rows.includes('案1｜段階改善'));assert.ok(rows.includes('案2｜現状活用'));
+  assert.ok(rows.includes('1,450,000円'));assert.ok(rows.includes('520,000円'));
+  const all=output.assessment.statements.map(s=>s.text).join('\n');
+  assert.equal(all.split('1,450,000円').length,2);
+  assert.ok(all.includes('適用する改善案：手順統一、追加整備'));
+  const ppt=buildWorkspaceInternalSlides(output);
+  assert.ok(ppt.slides.some(s=>s.statementIds.length>1));
+  assert.ok(ppt.slides.every(s=>s.statementIds.length<=4));
+});
