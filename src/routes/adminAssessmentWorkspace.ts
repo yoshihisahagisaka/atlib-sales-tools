@@ -43,7 +43,7 @@ export function createAdminAssessmentWorkspaceRouter(
       if(!view.saved||!view.preparation){res.status(409).json({error:'PREPARATION_REQUIRED'});return;}
       const patterns=(await master.list()).filter(p=>p.active&&p.status==='REVIEWED');
       res.json({kind:'UNSAVED_INTERNAL_WORKSPACE_PREVIEW',selection:{id:view.saved.id,version:view.saved.version},
-        preparation:view.preparation,targets:workTargets,patterns,budgetCatalog:getBudgetCatalog(),persistenceEnabled:!!drafts});
+        preparation:view.preparation,customerLabel:view.customerLabel??null,targets:workTargets,patterns,budgetCatalog:getBudgetCatalog(),persistenceEnabled:!!drafts});
     }catch(error){reply(res,error);}
   });
   router.post('/:caseId/themes',async(req,res)=>{
