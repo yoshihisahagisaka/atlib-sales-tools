@@ -60,7 +60,7 @@ function refreshScenarios(){
   for(const s of scenarioCards){if(!s.editor)continue;s.summary.textContent=(s.title.value||'名称未入力')+' ｜ '+[...s.rows.values()].filter(r=>r.checkbox.checked).length+'件の改善案';s.editor.hidden=selectedScenario!==s.id;s.summary.setAttribute('aria-expanded',String(!s.editor.hidden));}
   renderWorkSummary();
 }
-function chooseTarget(value){by('target').value=value;targetExplicit=true;dirty=true;editSequence++;invalidateReview();renderPatterns();}
+function chooseTarget(value){by('target').value=value;targetExplicit=true;dirty=true;editSequence++;if(!drafts.some(d=>d.id===selectedOption&&d.target===value))selectedOption=drafts.find(d=>d.target===value)?.id??null;invalidateReview();renderPatterns();}
 function mark(){dirty=true;editSequence++;renderPlan();syncScenarioOptions();invalidateComparison(true);invalidateReview();refreshDraftList();refreshScenarios();}
 function money(v){return v===null?'未算定':v.toLocaleString('ja-JP')+'円';}
 function numberOrNull(input){if(input.value==='')return null;const n=Number(input.value);if(!Number.isSafeInteger(n)||n<0)throw Error('金額は0以上の整数で入力してください。');return n;}

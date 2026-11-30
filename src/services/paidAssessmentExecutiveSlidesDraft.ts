@@ -1054,7 +1054,7 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
     const c=Array.from(value);return c.length<=max?value:c.slice(0,max).join('')+'…（詳細はノート）';
   }
   function text(slide:PptxGenJS.Slide,value:string,x:number,y:number,w:number,h:number,size=15,bold=false,color='111111'){
-    slide.addText(value,{x,y,w,h,fontFace:'Yu Gothic',fontSize:size,bold,color,margin:0.06,valign:'mid',fit:'shrink',breakLine:false});
+    slide.addText(value,{x,y,w,h,fontFace:'Yu Gothic',fontSize:size,bold,color,margin:0.06,valign:'middle',fit:'shrink',breakLine:false});
   }
   function rect(slide:PptxGenJS.Slide,x:number,y:number,w:number,h:number,fill='F4F7F9'){
     slide.addShape('rect',{x,y,w,h,line:{color:'D8E1E7',width:0.8},fill:{color:fill}});
@@ -1090,6 +1090,23 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
       text(slide,'共通採用案：'+excerpt(shared.join('、')||'なし',120),.9,1.45,11.5,1.45,19,true,'31566F');
       text(slide,'共通条件：'+excerpt(sharedConditions.join('\n')||'なし',220),.9,3.1,11.5,2.6,18);
       notes(slide,[...shared,...sharedConditions]);
+    }
+  }
+  if(layout.scenarios.length>1){
+    for(let offset=0;offset<layout.scenarios.length;offset+=3){
+      const batch=layout.scenarios.slice(offset,offset+3),slide=make('シナリオの違い・判断条件');
+      const width=11.7/batch.length-.12;
+      for(const [index,s] of batch.entries()){
+        const x=.8+index*(width+.12);
+        rect(slide,x,1.45,width,5.25,'F4F7F9');
+        text(slide,excerpt(s.id+' '+s.title,40),x+.1,1.56,width-.2,.6,18,true,'31566F');
+        text(slide,'固有の採用案：'+excerpt(s.options.filter(o=>!shared.includes(o)).join('、')||'なし',65),x+.1,2.23,width-.2,.85,14);
+        text(slide,'重視する方針：'+excerpt(s.priority,65),x+.1,3.12,width-.2,.8,14);
+        text(slide,'採用理由：'+excerpt(s.rationale,65),x+.1,3.97,width-.2,.8,14);
+        text(slide,'期待する変化：'+excerpt(s.direction,55),x+.1,4.81,width-.2,.8,14);
+        text(slide,'制約：'+excerpt(s.tradeoffs,50),x+.1,5.65,width-.2,.8,14,false,'9C0006');
+      }
+      notes(slide,batch.flatMap(s=>[s.id+' '+s.title,'採用案：'+s.options.join('、'),'経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs]));
     }
   }
   for(const s of layout.scenarios){
@@ -1229,6 +1246,7 @@ export async function renderPaidAssessmentExecutiveSlidesDraft(
   cover.addNotes(`${INTERNAL_STATUS}\n顧客納品・正式承認前の社内確認用下書きです。`);
   addInternalStatus(cover);
 
+  if(!workspaceLayout){
   const statusSlide = pptx.addSlide();
   addSlideTitle(statusSlide, '内部確認状況');
   statusSlide.addText(readinessLabels[projection.readiness], {
@@ -1253,6 +1271,7 @@ export async function renderPaidAssessmentExecutiveSlidesDraft(
     ...(projection.reviewReasons.length === 0 ? ['reviewReasons:none'] : projection.reviewReasons),
   ].join('\n'));
   addInternalStatus(statusSlide);
+  }
 
   for (const selected of selectedSlides) {
     const slide = pptx.addSlide();
@@ -1264,7 +1283,7 @@ export async function renderPaidAssessmentExecutiveSlidesDraft(
     addInternalStatus(slide);
   }
 
-  const comparisonSlideCount = workspaceLayout?addWorkspaceQualitySlides(pptx,workspaceLayout,MAX_SLIDES-2):
+  const comparisonSlideCount = workspaceLayout?addWorkspaceQualitySlides(pptx,workspaceLayout,MAX_SLIDES-1):
     projection.futureComparison === undefined
       ? 0
       : addComparisonSlides(
@@ -1292,7 +1311,7 @@ export async function renderPaidAssessmentExecutiveSlidesDraft(
     readiness: projection.readiness,
     reviewReasons: [...projection.reviewReasons],
     slideCount:
-      selectedSlides.length + 2 + comparisonSlideCount,
+      selectedSlides.length + (workspaceLayout?1:2) + comparisonSlideCount,
     status: 'INTERNAL_REVIEW_DRAFT',
   };
 }
