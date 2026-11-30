@@ -1,4 +1,4 @@
-import type {WorkspaceInternalLayout} from '../domain/paidAssessmentWorkspaceInternalOutput';
+import {assertWorkspacePresentation,type WorkspacePresentationLayout} from '../domain/paidAssessmentWorkspacePresentation';
 import {
   buildScenarioPlanDisplay,
   type ScenarioPlanDisplay,
@@ -1047,8 +1047,9 @@ function addComparisonSlides(
 }
 
 
-function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout,availableSlides:number):number{
+function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLayout,availableSlides:number):number{
   let count=0;
+  const review=layout.reviewed;
   function make(title:string){
     if(++count>availableSlides)throw new TypeError('Internal workspace slide limit exceeded');
     const slide=pptx.addSlide();addSlideTitle(slide,title);addInternalStatus(slide);return slide;
@@ -1063,36 +1064,65 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
     slide.addShape('rect',{x,y,w,h,line:{color:'D8E1E7',width:0.8},fill:{color:fill}});
   }
   function notes(slide:PptxGenJS.Slide,lines:string[]){
-    const value=[INTERNAL_STATUS,'内部試算・未審査。顧客提出不可。',...lines].join('\n');
+    const value=[INTERNAL_STATUS,review?'審査に基づく内部検討案。顧客提出不可。':'内部試算・未審査。顧客提出不可。',...lines].join('\n');
     enforceCodePointLimit(value,'workspace reviewer notes',MAX_SLIDE_NOTES);slide.addNotes(value);
+  }
+  function rows(title:string,values:Array<{label:string;main:string;detail:string;notes:string[]}>){
+    for(let i=0;i<values.length;i+=3){
+      const batch=values.slice(i,i+3),slide=make(title+(values.length>3?'（'+(i+1)+'–'+(i+batch.length)+'）':''));
+      for(const [j,r] of batch.entries()){
+        const y=1.45+j*1.69;rect(slide,.8,y,11.7,1.54,'F4F7F9');
+        text(slide,excerpt(r.label,35),.93,y+.05,2.35,1.42,16,true,'31566F');
+        text(slide,excerpt(r.main,115),3.40,y+.08,8.95,.72,16,true);
+        text(slide,excerpt(r.detail,130),3.40,y+.83,8.95,.62,14,false,'31566F');
+      }
+      notes(slide,batch.flatMap(r=>[r.label,r.main,r.detail,...r.notes]));
+    }
+  }
+  if(review){
+    const slide=make('エグゼクティブサマリー');
+    text(slide,excerpt(review.summary,280),.9,1.5,11.5,2.85,21,true,'31566F');
+    text(slide,excerpt(review.context.join('\n')||'追加の事業背景は未記載',180),.9,4.55,11.5,1.9,16);
+    notes(slide,[review.summary,...review.context]);
   }
   const goal=make('目指す未来・改善の方向性');
   rect(goal,.8,1.45,11.7,1.55,'E8EFF5');text(goal,excerpt(layout.goal,150),1,1.56,11.3,1.28,23,true,'31566F');
   text(goal,'改善案 '+layout.options.length+'件　／　比較シナリオ '+layout.scenarios.length+'案',.9,3.15,11.5,.55,17,true,'31566F');
   const summary=layout.options.map(o=>o.id+' '+o.title+'（'+o.timing+'）');
   text(goal,excerpt(summary.join('、')||'改善案は未作成',220),.9,3.85,11.5,1.8,18);
-  notes(goal,[layout.goal,...summary,...layout.options.map(o=>[o.id,o.description,'採用理由：'+o.why,'期待する変化：'+o.expected,'効果確認：'+o.verification,'実現条件：'+o.conditions,'リスク：'+o.risks].join('\n')),'出典：'+layout.futureSource.kind+' / '+layout.futureSource.id+' / v'+layout.futureSource.version]);
+  notes(goal,[layout.goal,...summary,'出典：'+layout.futureSource.kind+' / '+layout.futureSource.id+' / v'+layout.futureSource.version]);
+  if(review){
+    for(const area of ['技術','運用','管理']){
+      rows('現状・GAP・原因仮説｜'+area,review.analysis.filter(a=>a.area===area).map(a=>({
+        label:a.area+'｜'+a.id,main:a.current+' ／ '+a.gap,detail:'原因仮説：'+(a.causes.join('、')||'未設定'),notes:a.sources
+      })));
+    }
+  }
+  rows('具体的な改善施策・効果確認（目標）',layout.options.map(o=>({
+    label:o.area+'｜'+o.id+' '+o.title,main:o.description,detail:'期待：'+o.expected+' ／ 効果確認：'+o.verification,
+    notes:['採用理由：'+o.why,'実現条件：'+o.conditions,'リスク：'+o.risks]
+  })));
   const shared=layout.scenarios.length>1?layout.scenarios[0]!.options.filter(o=>layout.scenarios.every(s=>s.options.includes(o))):[];
   for(let offset=0;offset<layout.scenarios.length;offset+=3){
     const batch=layout.scenarios.slice(offset,offset+3),slide=make('シナリオ別投資予算');
-    text(slide,'内部試算・根拠未審査／税区分は案ごとに明示',.8,1.25,11.7,.45,14,false,'9C0006');
+    text(slide,review?'参考見積・顧客未承認｜'+excerpt(review.scope,75):'内部試算・根拠未審査／税区分は案ごとに明示',.8,1.25,11.7,.45,14,false,'9C0006');
     const columns=[3.15,2.0,2.0,2.0,2.55],head=['シナリオ・税区分','1年目','2年目','3年目','3年間合計'];
     let x=.8;
     for(const [i,w] of columns.entries()){rect(slide,x,1.85,w,.58,'E8EFF5');text(slide,head[i]!,x+.04,1.89,w-.08,.5,14,true,'31566F');x+=w;}
     for(const [i,s] of batch.entries()){
-      const row=[s.id+' '+s.title+'\n'+s.tax,...s.years.map(y=>y.annual),s.total];let x=.8;
-      for(const [j,w] of columns.entries()){const y=2.43+i*1.03;rect(slide,x,y,w,1.03,j===4?'E8EFF5':'FFFFFF');text(slide,excerpt(row[j]!,j===0?65:42),x+.04,y+.06,w-.08,.91,j===4?18:15,j===4,'31566F');x+=w;}
+      const row=[s.id+' '+s.title+'\n'+s.tax,...s.years.map(y=>review?'初期 '+y.initial+'\n運用 '+y.running+'\n計 '+y.annual:y.annual),s.total];let x=.8;
+      for(const [j,w] of columns.entries()){const y=2.43+i*1.03;rect(slide,x,y,w,1.03,j===4?'E8EFF5':'FFFFFF');text(slide,excerpt(row[j]!,j===0?65:review?90:42),x+.04,y+.06,w-.08,.91,j===4?18:review&&j>0?12:15,j===4,'31566F');x+=w;}
     }
-    const issues=batch.map(s=>s.id+'：'+(s.budgetIssues.join('、')||'算定根拠の審査が必要')).join('\n');
+    const issues=review?'正式見積ではありません。初期費用は着手年度に計上、運用費は発生月数に基づく。':batch.map(s=>s.id+'：'+(s.budgetIssues.join('、')||'算定根拠の審査が必要')).join('\n');
     text(slide,excerpt(issues,180),.8,5.60,11.7,1.0,14,false,'9C0006');
-    notes(slide,batch.flatMap(s=>[s.id+' '+s.title,s.tax,...s.years.map(y=>y.year+'年目 初期 '+y.initial+' 運用 '+y.running+' 合計 '+y.annual),'3年間 '+s.total,'算定上の確認：'+(s.budgetIssues.join('、')||'根拠の審査が必要')]));
+    notes(slide,batch.flatMap(s=>[s.id+' '+s.title,s.tax,...s.years.map(y=>y.year+'年目 初期 '+y.initial+' 運用 '+y.running+' 合計 '+y.annual),'3年間 '+s.total,'算定上の確認：'+(s.budgetIssues.join('、')||(review?'参考見積・正式見積は別途':'根拠の審査が必要'))]));
   }
   if(layout.scenarios.length){
     const sharedConditions=layout.common.map(c=>c.condition+'（'+c.appliesTo.join('、')+'）');
     if(shared.length||sharedConditions.length){
       const slide=make('共通の改善案・実現条件');
       text(slide,'共通採用案：'+excerpt(shared.join('、')||'なし',120),.9,1.45,11.5,1.45,19,true,'31566F');
-      text(slide,'共通条件：'+excerpt(sharedConditions.join('\n')||'なし',220),.9,3.1,11.5,2.6,18);
+      text(slide,'複数改善案に共通する条件：'+excerpt(sharedConditions.join('\n')||'同一文言の共通条件なし（個別条件は改善案を参照）',220),.9,3.1,11.5,2.6,18);
       notes(slide,[...shared,...sharedConditions]);
     }
   }
@@ -1113,8 +1143,32 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
       notes(slide,batch.flatMap(s=>[s.id+' '+s.title,'採用案：'+s.options.join('、'),'経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs]));
     }
   }
-  for(const s of layout.scenarios){
+  if(review){
+    if(review.deltas.length)rows('追加投資によって変わること',review.deltas.map(d=>({label:d.amount,main:d.from+' → '+d.to,detail:'追加施策：'+d.added.join('、'),notes:[]})));
+    for(let c=0;c<review.fit.scenarios.length;c+=3){
+      const names=review.fit.scenarios.slice(c,c+3);
+      for(let r=0;r<review.fit.rows.length;r+=4){
+        const slide=make('目指す未来への適合度'),batch=review.fit.rows.slice(r,r+4),w=8.8/names.length;
+        rect(slide,.8,1.5,2.9,.65,'E8EFF5');text(slide,'評価軸',.85,1.54,2.8,.56,15,true,'31566F');
+        names.forEach((n,i)=>{const x=3.7+i*w;rect(slide,x,1.5,w,.65,'E8EFF5');text(slide,excerpt(n,42),x+.04,1.54,w-.08,.56,15,true,'31566F');});
+        batch.forEach((row,i)=>{const y=2.15+i*1.04;rect(slide,.8,y,2.9,1.04);text(slide,excerpt(row.title,45),.85,y+.04,2.8,.96,16,true);
+          row.values.slice(c,c+3).forEach((v,j)=>{const x=3.7+j*w;rect(slide,x,y,w,1.04,'FFFFFF');text(slide,excerpt(v,75),x+.04,y+.04,w-.08,.96,15);});});
+        notes(slide,batch.flatMap(row=>[row.title,...row.values.slice(c,c+3)]));
+      }
+    }
+    if(review.recommendation){
+      const rec=review.recommendation,slide=make('atLIBからのご提案（判断候補）');
+      text(slide,excerpt(rec.title,80),.9,1.45,11.5,.7,24,true,'31566F');
+      text(slide,excerpt(rec.rationale,240),.9,2.25,11.5,1.6,19);
+      text(slide,'実現条件：'+excerpt(rec.conditions.join('、'),170),.9,4.0,11.5,1.2,16);
+      text(slide,'別案を選ぶ条件：'+excerpt(rec.alternatives.join('、'),150),.9,5.3,11.5,1.2,16);
+      notes(slide,[rec.title,rec.rationale,...rec.conditions,...rec.alternatives]);
+    }
+  }
+  const roadmaps=review?.recommendation?[layout.scenarios[review.recommendation.scenarioIndex]!]:layout.scenarios;
+  for(const s of roadmaps){
     const slide=make(s.id+'｜3年間の改善ロードマップ');
+    if(review?.recommendation)text(slide,'推奨案（未決定）・他案は改善計画書を参照',.8,6.69,11.5,.28,11,false,'31566F');
     text(slide,excerpt(s.title+' ｜ '+s.priority,100),.8,1.25,11.7,.53,17,true,'31566F');
     for(const [i,y] of s.years.entries()){
       const x=.8+i*3.94,w=3.82;
@@ -1124,15 +1178,19 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
       text(slide,excerpt(y.activities.join('、')||'新規着手予定なし',70),x+.12,3.14,w-.24,.85,15);
       text(slide,'到達状態（未検証）\n'+excerpt(y.expected,65),x+.12,4.06,w-.24,.87,14);
       text(slide,'再判断：'+excerpt(y.reassessment,45),x+.12,5.0,w-.24,.65,13);
-      text(slide,'概算 '+excerpt(y.annual,35),x+.12,5.79,w-.24,.55,17,true,'31566F');
+      text(slide,(review?'参考見積 ':'概算 ')+excerpt(y.annual,35),x+.12,5.79,w-.24,.55,17,true,'31566F');
     }
     if(s.unplaced.length)text(slide,'未配置：'+excerpt(s.unplaced.join('、'),85),.8,6.65,11.5,.32,12,false,'9C0006');
-    notes(slide,[s.title,'経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs,
+    notes(slide,[...(review?.recommendation?['別案の年度別計画は改善計画書を参照',...layout.scenarios.filter(x=>x!==s).flatMap(x=>[x.title,...x.years.map(y=>y.year+'年目 '+y.theme+'：'+y.activities.join('、')+'／'+y.expected+'／'+y.annual)])]:[]),s.title,'経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs,
       '固有の採用案：'+s.options.filter(o=>!shared.includes(o)).join('、'),
       '未配置：'+(s.unplaced.join('、')||'なし'),
       ...s.years.flatMap(y=>[y.year+'年目 '+y.theme,'取り組み：'+(y.activities.join('、')||'新規着手予定なし'),'到達状態：'+y.expected,'再判断：'+y.reassessment,'概算 '+y.annual])]);
   }
   if(!layout.scenarios.length){const slide=make('年度別計画');text(slide,'比較するシナリオ・年度別計画を作成してください。',1,2.1,11.3,1.5,22);notes(slide,['シナリオ未作成']);}
+  if(review){
+    rows('経営判断事項（未決定）',review.decisionQuestions.map((q,i)=>({label:'判断 '+(i+1),main:q,detail:'顧客の承認・実行決定は未取得',notes:[]})));
+    return count;
+  }
   const pending=make('次に確認する事項');
   text(pending,'根拠確認・ACT審査・投資額の算定根拠・顧客判断',.9,1.55,11.4,.9,22,true,'9C0006');
   text(pending,excerpt(layout.pending.map(p=>p.label+'：'+p.text).join('\n')||'改善案・シナリオの作成と確認が必要です。',250),.9,2.65,11.4,3.35,17);
@@ -1142,13 +1200,13 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
 
 export async function renderPaidAssessmentExecutiveSlidesDraft(
   input: PaidAssessmentExecutiveSlidesInput,
-  workspaceLayout?:WorkspaceInternalLayout,
+  workspaceLayout?:WorkspacePresentationLayout,
 ): Promise<PaidAssessmentExecutiveSlidesDraft> {
   requireObject(input, 'input');
   if (!('assessment' in input)) throw new TypeError('assessment is required');
   const projection = buildPaidAssessmentDeliverableProjection(input.assessment);
   if (!Array.isArray(input.slides)) throw new TypeError('slides must be an array');
-  if(workspaceLayout&&(workspaceLayout.kind!=='WORKSPACE_INTERNAL_LAYOUT'||projection.readiness!=='NEEDS_CONFIRMATION'||projection.futureComparison!==undefined||input.slides.length!==0||JSON.stringify(workspaceLayout).length>1_000_000))throw new TypeError('Invalid internal workspace layout');
+  if(workspaceLayout){assertWorkspacePresentation(input.assessment,projection,workspaceLayout);if(input.slides.length!==0)throw new TypeError('Workspace layout requires empty selection');}
   if ((!workspaceLayout && input.slides.length < 1) || input.slides.length > MAX_SLIDES) {
     throw new TypeError(`slides must contain 1..${MAX_SLIDES} entries`);
   }
