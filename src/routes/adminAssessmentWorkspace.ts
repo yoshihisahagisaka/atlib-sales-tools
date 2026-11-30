@@ -8,7 +8,7 @@ import type { AssessmentWorkMasterStore } from '../services/assessmentWorkMaster
 
 import {annualBudgetPreviewSchema,buildAnnualBudgetPreview} from '../domain/paidAssessmentAnnualBudgetPreview';
 import {buildWorkspaceReviewPreparation} from '../domain/paidAssessmentWorkspaceReviewPreparation';
-import {buildWorkspaceInternalOutput,buildWorkspaceInternalSlides} from '../domain/paidAssessmentWorkspaceInternalOutput';
+import {buildWorkspaceInternalOutput} from '../domain/paidAssessmentWorkspaceInternalOutput';
 import {renderPaidAssessmentWordDraft} from '../services/paidAssessmentWordDraft';
 import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessmentExecutiveSlidesDraft';
 import {workspaceWriteSchema} from '../domain/paidAssessmentWorkspaceDraft';
@@ -137,8 +137,8 @@ export function createAdminAssessmentWorkspaceRouter(
       let output;
       try{
         const source=buildWorkspaceInternalOutput(saved.snapshot,view.preparation,saved.version,view.customerLabel);
-        output=body.data.format==='docx'?await renderPaidAssessmentWordDraft(source.assessment)
-          :await renderPaidAssessmentExecutiveSlidesDraft(buildWorkspaceInternalSlides(source));
+        output=body.data.format==='docx'?await renderPaidAssessmentWordDraft(source.assessment,source.layout)
+          :await renderPaidAssessmentExecutiveSlidesDraft({assessment:source.assessment,slides:[]},source.layout);
       }catch(error){
         if(error instanceof TypeError){res.status(422).json({error:'INTERNAL_OUTPUT_INPUT_OR_SIZE_LIMIT'});return;}
         throw error;
