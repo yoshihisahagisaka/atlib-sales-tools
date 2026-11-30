@@ -100,7 +100,41 @@ export function buildWorkspaceInternalOutput(snapshot:WorkspaceSnapshot,preparat
     initialActions:{actions:[],counts:{REVIEWABLE_DRAFT:0,NEEDS_CONFIRMATION:0,BLOCKED_BY_DECISION_EVIDENCE:0}},
     roadmap:{items:[],counts:{REVIEWABLE_DRAFT:0,NEEDS_CONFIRMATION:0,BLOCKED_BY_EVIDENCE:0}}};
   const projection=buildPaidAssessmentDeliverableProjection(assessment);
-  return {assessment,projection,slides};
+  // Structured presentation model: always derived from the exact same saved
+  // snapshot and preview, never from a client-provided calculation or status.
+  const ids=new Map(d.options.map((o,i)=>[o.id,'改善'+String(i+1).padStart(2,'0')]));
+  const optionLabel=(id:string)=>ids.get(id)+' '+optionTitles.get(id);
+  const checks:Record<string,string>={CLASSIFICATION_REQUIRED:'領域・視点を設定',OPTION_TEXT_REQUIRED:'提案・理由・効果確認を入力',TIMING_REQUIRED:'着手時期を設定',SOURCE_LINK_REQUIRED:'関連調査を選択',RESEARCH_MEMO_REQUIRED:'収集内容・差分メモを整理',EVIDENCE_REVIEW_REQUIRED:'根拠審査',SCENARIO_SELECTION_REQUIRED:'名称・採用案を設定',SCENARIO_TEXT_REQUIRED:'経営方針・理由・期待する変化を入力',ANNUAL_TEXT_REQUIRED:'年度テーマ・到達状態・再判断事項を入力',ACT_REVIEW_REQUIRED:'ACT審査'};
+  const checkText=(issues:string[])=>issues.map(i=>checks[i]??'追加確認').join('、');
+  const layout={
+    kind:'WORKSPACE_INTERNAL_LAYOUT' as const,version,goal:preparation.future.statement,
+    options:d.options.map(o=>({id:ids.get(o.id)!,title:val(o.text.title),timing:o.timing===null?'未配置':timingLabels[o.timing],
+      description:val(o.text.description),why:val(o.why),expected:val(o.text.expectedChange),verification:val(o.text.verificationApproach),
+      conditions:common.includes(o.text.conditions)?'共通条件欄を参照':val(o.text.conditions),risks:val(o.text.risks),
+      initial:money(o.initialYen),monthly:money(o.monthlyYen),tax:taxLabel(o.taxBasis)})),
+    common:common.map(condition=>({condition,appliesTo:d.options.filter(o=>o.text.conditions===condition).map(o=>optionLabel(o.id))})),
+    scenarios:(d.scenarios??[]).map((s,index)=>{
+      const a=analyses.get(s.id),b=previewMap.get(s.id);
+      const amount=(v:{totalYen:number|null;knownYen:number;unknownCount:number}|null|undefined)=>
+        !v?'未算定':v.totalYen===null?'未算定（入力済み '+money(v.knownYen)+'）':money(v.totalYen);
+      const options=s.allocations.map(x=>d.options.find(o=>o.id===x.optionId)!);
+      return {id:'案'+(index+1),title:val(s.title),priority:val(a?.priority),rationale:val(a?.rationale),
+        direction:val(a?.expectedDirection),tradeoffs:val(a?.tradeoffs),tax:taxLabel(b?.taxBasis??null),
+        options:options.map(o=>optionLabel(o.id)),unplaced:options.filter(o=>o.timing===null).map(o=>optionLabel(o.id)),
+        total:money(b?.threeYearYen??null),
+        budgetIssues:b?b.issues.map(i=>issueLabels[i]??'追加確認'):['シナリオ未完成'],
+        years:[1,2,3].map(year=>{
+          const y=b?.years[year-1],n=a?.years[year-1];
+          return {year,theme:val(n?.theme),expected:val(n?.expectedState),reassessment:val(n?.reassessment),
+            activities:options.filter(o=>o.timing!==null&&({EARLY:1,YEAR_1:1,YEAR_2:2,YEAR_3:3})[o.timing]===year).map(o=>optionLabel(o.id)),
+            initial:amount(y?.initial),running:amount(y?.running),annual:amount(y?.annual)};
+        })};
+    }),
+    pending:[...review.options.map(o=>({label:optionLabel(o.optionId),text:checkText(o.issues)})),
+      ...review.scenarios.map((s,i)=>({label:'案'+(i+1)+' '+val(s.title),text:checkText(s.issues)}))],
+    futureSource:structuredClone(preparation.future.source),
+  };
+  return {assessment,projection,slides,layout};
 }
 
 /** PPTX size guards are preserved. Explicitly choose scenario for slides at next stage
@@ -141,3 +175,5 @@ export function buildWorkspaceInternalSlides(output:ReturnType<typeof buildWorks
   if(slides.length>40)throw new TypeError('Internal slides exceed 40 selections; shorten scenario narratives');
   return {assessment:{...output.assessment,statements,sections},slides};
 }
+
+export type WorkspaceInternalLayout=ReturnType<typeof buildWorkspaceInternalOutput>['layout'];
