@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unzipSync,strFromU8} from 'fflate';
+import {assertJapaneseSlideFonts} from './support/assessmentPptxFontAssertions';
 import {buildWorkspaceInternalOutput,buildWorkspaceInternalSlides} from '../src/domain/paidAssessmentWorkspaceInternalOutput';
 import {buildWorkspaceSnapshot,type WorkspaceDraft} from '../src/domain/paidAssessmentWorkspaceDraft';
 import {renderPaidAssessmentWordDraft} from '../src/services/paidAssessmentWordDraft';
@@ -68,6 +69,7 @@ test('quality layout renders multi-alternative Word tables and compact executive
   const word=await renderPaidAssessmentWordDraft(output.assessment,output.layout);
   const ppt=await renderPaidAssessmentExecutiveSlidesDraft({assessment:output.assessment,slides:[]},output.layout);
   assert.equal(word.readiness,'NEEDS_CONFIRMATION');assert.equal(ppt.readiness,'NEEDS_CONFIRMATION');
+  assertJapaneseSlideFonts(ppt.bytes);
   const doc=xml(word.bytes),slides=xml(ppt.bytes);
   assert.ok(doc.includes('<w:tbl>'));assert.ok(doc.includes('1,450,000円'));assert.ok(doc.includes('520,000円'));
   assert.ok(!doc.includes('SOURCE_NOT_PROVIDED'));assert.ok(!doc.includes('根拠参照：未提示'));

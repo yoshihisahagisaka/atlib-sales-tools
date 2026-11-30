@@ -42,6 +42,9 @@ export interface PaidAssessmentExecutiveSlidesDraft {
 
 const MIME_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const INTERNAL_STATUS = '内部確認用・未承認';
+// Japanese glyph shapes must not depend on a CJK regional font fallback.
+const JAPANESE_FONT = 'Noto Sans CJK JP';
+const JAPANESE_LANGUAGE = 'ja-JP';
 const MAX_SLIDES = 40;
 const MAX_STATEMENTS_PER_SLIDE = 4;
 const MAX_CUSTOMER_LABEL = 80;
@@ -125,7 +128,7 @@ function contentNotes(sectionId: string, statements: readonly DeliverableStateme
 function addInternalStatus(slide: PptxGenJS.Slide): void {
   slide.addText(INTERNAL_STATUS, {
     x: 10.15, y: 7.02, w: 2.7, h: 0.25,
-    fontFace: 'Yu Gothic', fontSize: 10, bold: true, color: '9C0006',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 10, bold: true, color: '9C0006',
     align: 'right', margin: 0,
   });
 }
@@ -133,7 +136,7 @@ function addInternalStatus(slide: PptxGenJS.Slide): void {
 function addSlideTitle(slide: PptxGenJS.Slide, title: string): void {
   slide.addText(title, {
     x: 0.75, y: 0.48, w: 11.8, h: 0.58,
-    fontFace: 'Yu Gothic', fontSize: 25, bold: true, color: '111111',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 25, bold: true, color: '111111',
     margin: 0, breakLine: false, fit: 'shrink',
   });
   slide.addShape('line', {
@@ -154,12 +157,12 @@ function addStatement(
   const y = 1.35 + index * (blockHeight + gap);
   slide.addText(kindLabels[statement.kind], {
     x: 0.85, y, w: 11.55, h: 0.32,
-    fontFace: 'Yu Gothic', fontSize: 12, bold: true, color: '31566F',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 12, bold: true, color: '31566F',
     margin: 0, fit: 'shrink',
   });
   slide.addText(statement.text, {
     x: 0.85, y: y + 0.36, w: 11.55, h: blockHeight - 0.38,
-    fontFace: 'Yu Gothic', fontSize: count >= 4 ? 16 : 18, color: '111111',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: count >= 4 ? 16 : 18, color: '111111',
     margin: 0.04, valign: 'middle', breakLine: false, fit: 'shrink',
     lineSpacingMultiple: 1.05,
   });
@@ -310,7 +313,7 @@ function addComparisonSlides(
   ): void {
     slide.addText(value, {
       x, y, w, h,
-      fontFace: 'Yu Gothic',
+      fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE,
       fontSize,
       color,
       bold,
@@ -1054,7 +1057,7 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspaceInternalLayout
     const c=Array.from(value);return c.length<=max?value:c.slice(0,max).join('')+'…（詳細はノート）';
   }
   function text(slide:PptxGenJS.Slide,value:string,x:number,y:number,w:number,h:number,size=15,bold=false,color='111111'){
-    slide.addText(value,{x,y,w,h,fontFace:'Yu Gothic',fontSize:size,bold,color,margin:0.06,valign:'middle',fit:'shrink',breakLine:false});
+    slide.addText(value,{x,y,w,h,fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE,fontSize:size,bold,color,margin:0.06,valign:'middle',fit:'shrink',breakLine:false});
   }
   function rect(slide:PptxGenJS.Slide,x:number,y:number,w:number,h:number,fill='F4F7F9'){
     slide.addShape('rect',{x,y,w,h,line:{color:'D8E1E7',width:0.8},fill:{color:fill}});
@@ -1218,30 +1221,30 @@ export async function renderPaidAssessmentExecutiveSlidesDraft(
   pptx.title = 'IT経営KAIZEN 改善計画書 経営判断用要約';
   pptx.company = 'atLIB';
   pptx.theme = {
-    headFontFace: 'Yu Gothic',
-    bodyFontFace: 'Yu Gothic',
+    headFontFace: JAPANESE_FONT,
+    bodyFontFace: JAPANESE_FONT,
   };
 
   const cover = pptx.addSlide();
   cover.background = { color: 'F4F7F9' };
   cover.addText('IT経営KAIZEN 改善計画書 — 経営判断用要約', {
     x: 0.9, y: 1.15, w: 11.5, h: 0.9,
-    fontFace: 'Yu Gothic', fontSize: 28, bold: true, color: '111111',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 28, bold: true, color: '111111',
     align: 'center', margin: 0, fit: 'shrink',
   });
   cover.addText(projection.customerLabel, {
     x: 1.2, y: 2.35, w: 10.9, h: 0.65,
-    fontFace: 'Yu Gothic', fontSize: 22, bold: true, color: '31566F',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 22, bold: true, color: '31566F',
     align: 'center', margin: 0, fit: 'shrink',
   });
   cover.addText(projection.purpose, {
     x: 1.35, y: 3.25, w: 10.6, h: 1.25,
-    fontFace: 'Yu Gothic', fontSize: 18, color: '333333',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 18, color: '333333',
     align: 'center', valign: 'middle', margin: 0.05, fit: 'shrink',
   });
   cover.addText(INTERNAL_STATUS, {
     x: 3.65, y: 5.35, w: 6.05, h: 0.55,
-    fontFace: 'Yu Gothic', fontSize: 21, bold: true, color: '9C0006',
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 21, bold: true, color: '9C0006',
     align: 'center', margin: 0,
   });
   cover.addNotes(`${INTERNAL_STATUS}\n顧客納品・正式承認前の社内確認用下書きです。`);
@@ -1252,18 +1255,18 @@ export async function renderPaidAssessmentExecutiveSlidesDraft(
   addSlideTitle(statusSlide, '内部確認状況');
   statusSlide.addText(readinessLabels[projection.readiness], {
     x: 1.0, y: 1.75, w: 11.3, h: 0.85,
-    fontFace: 'Yu Gothic', fontSize: 28, bold: true,
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 28, bold: true,
     color: projection.readiness === 'REVIEWABLE_DRAFT' ? '111111' : '9C0006',
     align: 'center', margin: 0,
   });
   statusSlide.addText(workspaceLayout?'根拠未審査・顧客提出不可':`確認理由 ${projection.reviewReasons.length}件`, {
     x: 1.0, y: 3.0, w: 11.3, h: 0.6,
-    fontFace: 'Yu Gothic', fontSize: 20, color: '333333', align: 'center', margin: 0,
+    fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 20, color: '333333', align: 'center', margin: 0,
   });
   if (projection.reviewReasons.length === 0) {
     statusSlide.addText('正式承認・顧客納品前', {
       x: 1.0, y: 4.1, w: 11.3, h: 0.6,
-      fontFace: 'Yu Gothic', fontSize: 18, color: '9C0006', align: 'center', margin: 0,
+      fontFace: JAPANESE_FONT, lang: JAPANESE_LANGUAGE, fontSize: 18, color: '9C0006', align: 'center', margin: 0,
     });
   }
   statusSlide.addNotes([

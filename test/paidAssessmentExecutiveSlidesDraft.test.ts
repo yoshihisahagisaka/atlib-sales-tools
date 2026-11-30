@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
+import {assertJapaneseSlideFonts} from './support/assessmentPptxFontAssertions';
 import type { GapReviewResult } from '../src/domain/paidAssessmentGapReview';
 import type { RootCauseReviewResult } from '../src/domain/paidAssessmentRootCauseReview';
 import type { ActOptionReviewResult } from '../src/domain/paidAssessmentActOptionReview';
@@ -178,6 +179,7 @@ test('returns a real four-slide internal-review PPTX with cover, status and sele
   assert.equal(result.mimeType, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
   assert.equal(result.filename, 'assessment-report_2026-11.draft.pptx');
   assert.equal(result.slideCount, 4);
+  assertJapaneseSlideFonts(result.bytes);
   assert.equal(result.status, 'INTERNAL_REVIEW_DRAFT');
   assert.ok(slideXml(result.bytes, 1).includes('IT経営KAIZEN 改善計画書 — 経営判断用要約'));
   assert.ok(slideXml(result.bytes, 2).includes('内部確認状況'));
@@ -535,6 +537,7 @@ test('renders future-fit comparison, reasons and explicit recommendation', async
   ));
 
   assert.equal(result.slideCount, 7);
+  assertJapaneseSlideFonts(result.bytes);
   assert.equal(result.status, 'INTERNAL_REVIEW_DRAFT');
 
   assert.ok(notesXml(result.bytes, 5).includes(
