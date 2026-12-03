@@ -323,6 +323,26 @@ async function restore(){
   version=saved.version;dirty=false;refreshDraftList();refreshScenarios();
   by('save-status').textContent='保存済み v'+version;
 }
+async function offerPreparationRebind(){
+  const data=await request(path()+'/draft/rebind-candidate');
+  if(!data.candidate)return false;
+  const saved=data.candidate.saved,current=new Set(data.candidate.currentPreparationItemIds);
+  const referenced=[...new Set([
+    ...saved.snapshot.draft.links.map(x=>x.preparationItemId),
+    ...(saved.snapshot.draft.researchNotes||[]).map(x=>x.preparationItemId),
+    ...(saved.snapshot.draft.analysis?.options||[]).flatMap(x=>x.preparationItemIds),
+  ])];
+  const retained=referenced.filter(id=>current.has(id)),removed=referenced.filter(id=>!current.has(id));
+  const message='準備情報が更新されています。旧版下書き v'+saved.version+' は変更せず、新しい準備情報へ再接続します。\n\n'
+    +'継続候補：'+(retained.join('、')||'なし')+'\n確認が必要／対象外：'+(removed.join('、')||'なし')
+    +'\n\n根拠審査・承認は引き継がれません。対応を確認して新しい下書き版を作成しますか？';
+  if(!window.confirm(message))throw Error('PREPARATION_REBIND_CONFIRMATION_REQUIRED');
+  await request(path()+'/draft/rebind',{method:'POST',headers:{'Content-Type':'application/json','X-Assessment-Workspace':'1'},body:JSON.stringify({
+    selectionId:context.selection.id,selectionVersion:context.selection.version,expectedVersion:saved.version,
+    mappings:referenced.map(id=>({fromPreparationItemId:id,toPreparationItemId:current.has(id)?id:null,confirmedByUser:true})),
+  })});
+  window.location.reload();return true;
+}
 async function save(){
   if(!context?.persistenceEnabled||saving)return;
   saving=true;by('save').disabled=true;
@@ -567,7 +587,10 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     setOptions(by('area'),[['','すべて'],...Object.entries(areaLabels)]);
     setOptions(by('lens'),[['','すべて'],...Object.entries(lensLabels)]);
     renderSources();
-    if(context.persistenceEnabled){await restore();by('save').hidden=false;by('review-check').hidden=false;by('output-word').hidden=false;by('output-slides').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';}
+    if(context.persistenceEnabled){
+      try{await restore();}catch(error){if(error.message!=='PREPARATION_REBIND_REQUIRED'||!await offerPreparationRebind())throw error;return;}
+      by('save').hidden=false;by('review-check').hidden=false;by('output-word').hidden=false;by('output-slides').hidden=false;by('warning').textContent='内部検討用の下書きです。保存は顧客決定・ACT承認・納品を意味しません。';
+    }
     by('work-customer').textContent=context.customerLabel||'Assessment案件';by('work-goal').textContent='目指す未来：'+context.preparation.future.statement;
     renderPatterns();renderPlan();showStage(activeStage);by('workspace').hidden=false;
     by('status').textContent='準備情報 v'+context.selection.version+'｜内部検討用'+(context.persistenceEnabled?'':'・未保存');

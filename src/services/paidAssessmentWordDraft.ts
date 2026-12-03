@@ -871,7 +871,7 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
     blocks.push(sub('現状・GAP・原因仮説'));
     for(const area of ['技術','運用','管理']){
       const rows=review.analysis.filter(a=>a.area===area);
-      if(rows.length)blocks.push(sub(area),table(['現状と確認状態（参照ID）','経営課題・GAP','原因仮説'],rows.map(a=>[a.id+'\n'+a.current,a.gap,a.causes.join('\n')||'仮説未設定']),[3200,3200,3200]));
+      if(rows.length)blocks.push(sub(area),table(['確認対象・現状','経営課題・GAP','原因仮説'],rows.map(a=>[a.label+'\n'+a.current,a.gap,a.causes.join('\n')||'仮説未設定']),[3200,3200,3200]));
     }
   }
   blocks.push(heading('2. 改善提案'));
@@ -901,7 +901,7 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
   }
   if(review){
     if(review.deltas.length)blocks.push(sub('追加施策と追加投資（同じ算定条件）'),table(['比較','追加施策','3年間の差額'],review.deltas.map(d=>[d.from+' → '+d.to,d.added.join('、'),d.amount]),[3000,4400,2200]));
-    blocks.push(sub('目指す未来への適合度'));
+    blocks.push(sub('目指す未来への適合度'),paragraph('評価基準：◎ 高い適合／○ 十分／△ 一部適合／× 困難／要確認 根拠・条件の確認が必要'));
     for(let i=0;i<review.fit.scenarios.length;i+=3){
       const names=review.fit.scenarios.slice(i,i+3),w=Math.floor(7000/names.length);
       blocks.push(table(['評価軸',...names],review.fit.rows.map(r=>[r.title,...r.values.slice(i,i+3)]),[2600,...names.map(()=>w)]));

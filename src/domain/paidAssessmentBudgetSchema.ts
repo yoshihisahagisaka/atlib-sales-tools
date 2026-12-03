@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import {z} from 'zod/v3';
 const yen=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 export const budgetInputSchema=z.object({title:z.string().trim().min(1).max(200),taxBasis:z.enum(['EXCLUDING_TAX','INCLUDING_TAX']),
   firstYearMonths:z.number().int().min(0).max(12).nullable(),

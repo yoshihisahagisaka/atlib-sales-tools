@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { contentHash } from '../domain/diagnosisReport';
 
 export type DesignV2AssessmentEligibilityErrorCode =

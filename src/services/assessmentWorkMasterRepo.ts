@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { copyReferenceCost, loadWorkPatternSeed, workTargets, type WorkPattern } from '../domain/paidAssessmentWorkTool';
 
 const bounded = z.string().trim().min(1).max(4000);

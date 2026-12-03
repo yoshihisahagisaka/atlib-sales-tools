@@ -1088,13 +1088,15 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLa
   const goal=make('目指す未来・改善の方向性');
   rect(goal,.8,1.45,11.7,1.55,'E8EFF5');text(goal,excerpt(layout.goal,150),1,1.56,11.3,1.28,23,true,'31566F');
   text(goal,'改善案 '+layout.options.length+'件　／　比較シナリオ '+layout.scenarios.length+'案',.9,3.15,11.5,.55,17,true,'31566F');
-  const summary=layout.options.map(o=>o.id+' '+o.title+'（'+o.timing+'）');
-  text(goal,excerpt(summary.join('、')||'改善案は未作成',220),.9,3.85,11.5,1.8,18);
-  notes(goal,[layout.goal,...summary,'出典：'+layout.futureSource.kind+' / '+layout.futureSource.id+' / v'+layout.futureSource.version]);
+  const direction=layout.scenarios.length
+    ?'共通施策を基盤に、シナリオごとの追加施策・投資・到達状態を比較します。'
+    :'改善案の具体化と比較シナリオの作成が必要です。';
+  text(goal,direction,.9,3.85,11.5,1.8,18);
+  notes(goal,[layout.goal,direction,...layout.options.map(o=>o.id+' '+o.title+'（'+o.timing+'）'),'出典：'+layout.futureSource.kind+' / '+layout.futureSource.id+' / v'+layout.futureSource.version]);
   if(review){
     for(const area of ['技術','運用','管理']){
       rows('現状・GAP・原因仮説｜'+area,review.analysis.filter(a=>a.area===area).map(a=>({
-        label:a.area+'｜'+a.id,main:a.current+' ／ '+a.gap,detail:'原因仮説：'+(a.causes.join('、')||'未設定'),notes:a.sources
+        label:a.area+'｜'+a.label,main:a.current+' ／ '+a.gap,detail:'原因仮説：'+(a.causes.join('、')||'未設定'),notes:['内部追跡ID：'+a.id,...a.sources]
       })));
     }
   }
@@ -1149,6 +1151,7 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLa
       const names=review.fit.scenarios.slice(c,c+3);
       for(let r=0;r<review.fit.rows.length;r+=4){
         const slide=make('目指す未来への適合度'),batch=review.fit.rows.slice(r,r+4),w=8.8/names.length;
+        text(slide,'評価基準：◎ 高い適合　○ 十分　△ 一部適合　× 困難　要確認 根拠・条件の確認が必要',.8,6.68,11.7,.25,10,false,'31566F');
         rect(slide,.8,1.5,2.9,.65,'E8EFF5');text(slide,'評価軸',.85,1.54,2.8,.56,15,true,'31566F');
         names.forEach((n,i)=>{const x=3.7+i*w;rect(slide,x,1.5,w,.65,'E8EFF5');text(slide,excerpt(n,42),x+.04,1.54,w-.08,.56,15,true,'31566F');});
         batch.forEach((row,i)=>{const y=2.15+i*1.04;rect(slide,.8,y,2.9,1.04);text(slide,excerpt(row.title,45),.85,y+.04,2.8,.96,16,true);
