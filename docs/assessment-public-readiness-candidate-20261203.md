@@ -31,6 +31,13 @@
 - `node --check public/admin/assessment-workspace.js`: PASS
 - `git diff --check`: PASS
 - モデルケース: 9改善案、3シナリオ、Office成果物4件の生成とOOXML構造検証: PASS
+- 隔離VMの固定イメージによる同一Commitのbuild・既存168回帰: PASS
+- PostgreSQL 16.16、40 migrations、desktop/mobile Chromium `2/2 PASS`
+- 案件単位ACL、保存・再開・複数案・複数シナリオ・成果物生成: PASS
+- desktop/mobileの各一時DBは削除し、残存一時DB `0`
+- 検証証跡 archive SHA256: `f2c4851dba7d0bba82170e1f41a03ed40f32d3d33a4b3a9dfab6d717fe940219`
+- PC/mobileスクリーンショット目視: 文字欠落・重なり・横オーバーフローなし
+- Microsoft Officeでの最終表示と、今回更新したモデル成果物のLibreOffice再描画目視は未実施。構造・日本語フォント・可視文言の自動検証はPASS。
 
 全73テストファイルの追加参考実行は633 PASS / 4 FAIL / 4 SKIP。少なくとも`currentDesignV1.golden.test.ts`の2件は基準Commitでも同一失敗であり、今回の差分ではない。受入対象の174件とAssessment広域283件は全件PASSしている。
 
