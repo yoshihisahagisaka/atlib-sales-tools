@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import {z} from 'zod/v3';
 import {getBudgetCatalog} from './paidAssessmentBudget';
 import {suggestWorkThemes,workTargets,type WorkPattern} from './paidAssessmentWorkTool';
 import type {PreparationOutput} from './paidAssessmentPreparation';

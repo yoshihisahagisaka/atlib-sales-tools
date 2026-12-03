@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { createCompanySchema, SELECTED_SERVICE } from '../domain/freeDiagnosisRuleBasedV1';
 import { SalesCustomerError, type SalesCustomerRepo } from '../services/salesCustomerRepo';
 

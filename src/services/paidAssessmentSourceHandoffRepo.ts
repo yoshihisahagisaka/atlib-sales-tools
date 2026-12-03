@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { contentHash } from '../domain/diagnosisReport';
 import {
   DesignV2AssessmentEligibilityError,

@@ -12,7 +12,7 @@ const sourceLabel=(s:PreparationSourceRef)=>s.kind+' / '+s.id+' / v'+s.version;
 type ReviewedPresentation={
   assessmentHash:string;summary:string;decisionQuestions:string[];scope:string;
   context:string[];
-  analysis:Array<{id:string;area:string;current:string;gap:string;causes:string[];sources:string[]}>;
+  analysis:Array<{id:string;label:string;area:string;current:string;gap:string;causes:string[];sources:string[]}>;
   fit:{scenarios:string[];rows:Array<{title:string;values:string[]}>};
   recommendation:null|{scenarioIndex:number;title:string;rationale:string;conditions:string[];alternatives:string[]};
   deltas:Array<{from:string;to:string;added:string[];amount:string}>;
@@ -51,7 +51,9 @@ export function buildReviewedWorkspacePresentation(snapshot:WorkspaceSnapshot,pr
     const causes=assessment.causes.hypotheses.filter(c=>c.gapId===g.id);
     for(const c of causes)for(const e of c.evidence)record(e.source,c.id+' '+e.relation);
     const state=g.current.verification==='VERIFIED_REFERENCE'?'確認済み事実への参照':g.current.verification==='UNVERIFIED_STATEMENT'?'未検証の申告':'未確認';
-    return {id:g.id,area:areas[g.area],current:state+'：'+g.current.statement,gap:(g.state==='CONFIRMED_DIFFERENCE'?'差分確認：':g.state==='NO_DIFFERENCE_IDENTIFIED'?'差分なし：':'差分要確認：')+g.comparison.statement,
+    const linked=assessment.options.options.find(o=>o.gapIds.includes(g.id));
+    const label=linked?optionLabels.get(linked.id)?.replace(/^改善\d+\s+/,'')??g.comparison.statement:g.comparison.statement;
+    return {id:g.id,label,area:areas[g.area],current:state+'：'+g.current.statement,gap:(g.state==='CONFIRMED_DIFFERENCE'?'差分確認：':g.state==='NO_DIFFERENCE_IDENTIFIED'?'差分なし：':'差分要確認：')+g.comparison.statement,
       causes:causes.map(c=>c.statement+'（'+(c.state==='HYPOTHESIS_WITH_VERIFIED_SUPPORT'?'裏付けあり・仮説':'要確認の仮説')+'）'),
       sources:[sourceLabel(g.current.source),...causes.flatMap(c=>c.evidence.map(e=>sourceLabel(e.source)))]};
   });

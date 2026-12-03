@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { contentHash, manualReport, storeReport, type ReportContext } from '../domain/diagnosisReport';
 import { intakeAnswerEnvelopeSchema } from '../domain/freeDiagnosisRuleBasedV1';
 import { projectIntakeSemantics } from '../domain/intakeSemanticProjection';

@@ -34,9 +34,19 @@ test('generate current workspace and full review simulation using existing Offic
   const reviewedWord=await renderPaidAssessmentWordDraft(unified.assessment,unified.layout);
   const reviewedPpt=await renderPaidAssessmentExecutiveSlidesDraft({assessment:unified.assessment,slides:[]},unified.layout);
   assert.ok(reviewedPpt.slideCount<=20);
-  const pptVisible=Object.entries(unzipSync(new Uint8Array(reviewedPpt.bytes))).filter(([k])=>/^ppt\/slides\/slide\d+\.xml$/.test(k)).map(([,v])=>strFromU8(v)).join('\n');
+  const reviewedZip=unzipSync(new Uint8Array(reviewedPpt.bytes));
+  const slideXmls=Object.entries(reviewedZip).filter(([k])=>/^ppt\/slides\/slide\d+\.xml$/.test(k)).map(([,v])=>strFromU8(v));
+  const pptVisible=slideXmls.join('\n');
   for(const v of ['エグゼクティブサマリー','現状・GAP・原因仮説','32時間','16時間','18分','12分','5営業日','目指す未来への適合度','2,420,000円','1,560,000円','経営判断事項','atLIBからのご提案'])assert.ok(pptVisible.includes(v),'missing visible '+v);
   assert.ok(!pptVisible.includes('PRIVATE_RESEARCH_SENTINEL'));
+  assert.ok(pptVisible.includes('評価基準：◎ 高い適合'));
+  assert.ok(!pptVisible.includes('gap-identity'));
+  assert.ok(unified.layout.reviewed!.analysis.some(item=>item.label==='ID・入退社管理の標準化'));
+  const goalSlide=slideXmls.find(xml=>xml.includes('目指す未来・改善の方向性'))!;
+  assert.ok(goalSlide.includes('共通施策を基盤に'));
+  assert.ok(!goalSlide.includes('改善01'));
+  const notes=Object.entries(reviewedZip).filter(([key])=>/^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(key)).map(([,value])=>strFromU8(value)).join('\n');
+  assert.ok(notes.includes('内部追跡ID：gap-identity'));
   for(const out of [word,reviewedWord]){
     const styles=strFromU8(unzipSync(new Uint8Array(out.bytes))['word/styles.xml']!);
     assert.match(styles,/w:eastAsia="Noto Sans CJK JP"/);assert.match(styles,/w:eastAsia="ja-JP"/);
@@ -44,6 +54,7 @@ test('generate current workspace and full review simulation using existing Offic
   const reviewedXml=strFromU8(unzipSync(new Uint8Array(reviewedWord.bytes))['word/document.xml']!);
   assert.ok(reviewedXml.includes('付録｜根拠・参照一覧'));assert.ok(!reviewedXml.includes('内部追跡：'));
   assert.ok(reviewedXml.includes('2,420,000円'));assert.ok(reviewedXml.includes('1,560,000円'));
+  assert.ok(reviewedXml.includes('評価基準：◎ 高い適合'));
   for(const output of [word,ppt,reviewedWord,reviewedPpt]){
     assert.equal(output.status,'INTERNAL_REVIEW_DRAFT');
     const xml=Object.entries(unzipSync(new Uint8Array(output.bytes))).filter(([k])=>k.endsWith('.xml')).map(([,v])=>strFromU8(v)).join('\n');

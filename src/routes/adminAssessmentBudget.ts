@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { calculateBudget,getBudgetCatalog } from '../domain/paidAssessmentBudget';
 import type {} from '../middleware/staffAuth';
 import {budgetInputSchema as input,budgetSaveSchema} from '../domain/paidAssessmentBudgetSchema';

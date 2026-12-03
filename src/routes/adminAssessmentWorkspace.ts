@@ -1,5 +1,5 @@
 import { Router, type Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type {} from '../middleware/staffAuth';
 import { suggestWorkThemes, workTargets } from '../domain/paidAssessmentWorkTool';
 import { getBudgetCatalog } from '../domain/paidAssessmentBudget';
@@ -12,6 +12,7 @@ import {buildWorkspaceInternalOutput} from '../domain/paidAssessmentWorkspaceInt
 import {renderPaidAssessmentWordDraft} from '../services/paidAssessmentWordDraft';
 import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessmentExecutiveSlidesDraft';
 import {workspaceWriteSchema} from '../domain/paidAssessmentWorkspaceDraft';
+import {workspaceRebindSchema} from '../domain/paidAssessmentWorkspaceRebind';
 import {WorkspaceDraftError,type WorkspaceDraftStore} from '../services/assessmentWorkspaceDraftRepo';
 
 const caseIdSchema=z.string().uuid();
@@ -66,6 +67,13 @@ export function createAdminAssessmentWorkspaceRouter(
     try{res.json({saved:await drafts.latest(id.data,req.staffEmail!)});}
     catch(error){reply(res,error);}
   });
+  router.get('/:caseId/draft/rebind-candidate',async(req,res)=>{
+    if(!drafts?.rebindCandidate){res.status(404).json({error:'DRAFT_REBIND_DISABLED'});return;}
+    const id=caseIdSchema.safeParse(req.params.caseId);
+    if(!id.success){res.status(400).json({error:'INVALID_CASE_ID'});return;}
+    try{res.json({candidate:await drafts.rebindCandidate(id.data,req.staffEmail!)});}
+    catch(error){reply(res,error);}
+  });
   router.post('/:caseId/draft',async(req,res)=>{
     if(!drafts){res.status(404).json({error:'DRAFT_STORAGE_DISABLED'});return;}
     if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return;}
@@ -75,6 +83,17 @@ export function createAdminAssessmentWorkspaceRouter(
     const id=caseIdSchema.safeParse(req.params.caseId),body=workspaceWriteSchema.safeParse(req.body);
     if(!id.success||!body.success){res.status(400).json({error:'INVALID_WORKSPACE'});return;}
     try{res.json({saved:await drafts.save(id.data,req.staffEmail!,body.data)});}
+    catch(error){reply(res,error);}
+  });
+  router.post('/:caseId/draft/rebind',async(req,res)=>{
+    if(!drafts?.rebind){res.status(404).json({error:'DRAFT_REBIND_DISABLED'});return;}
+    if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return;}
+    if(req.get('x-assessment-workspace')!=='1'||req.get('sec-fetch-site')==='cross-site'){
+      res.status(403).json({error:'INVALID_WRITE_CONTEXT'});return;
+    }
+    const id=caseIdSchema.safeParse(req.params.caseId),body=workspaceRebindSchema.safeParse(req.body);
+    if(!id.success||!body.success){res.status(400).json({error:'INVALID_REBIND'});return;}
+    try{res.status(201).json(await drafts.rebind(id.data,req.staffEmail!,body.data));}
     catch(error){reply(res,error);}
   });
   // Human-entered preview; it never persists data or claims evidence-backed approval.
