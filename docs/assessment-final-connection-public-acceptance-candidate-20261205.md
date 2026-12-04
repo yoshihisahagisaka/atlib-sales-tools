@@ -46,6 +46,8 @@ rollbackは書込機能を停止し、runtime grantを取消し、既存artifact
 
 GateはNode.js 24 build、`npm audit`、production dependency、固定digestのOS package scan、SBOM、署名・provenanceを別々に評価する。Critical/Highが残る場合はCVE、到達性、修正版、期限付き例外ownerを記録する。署名またはprovenanceがないローカルbuildは公開不可である。scanner未導入、scan未実施、npm audit 0だけを解除理由にしない。
 
+隔離VMで旧Node 20候補を実測したところ依存のengine不適合とCritical 4 / High 133を検出した。このためbuild、production-deps、migration、runtimeを固定Node 24 bookworm-slim digestへ統一し、OS security updateを適用した。再buildした候補image IDは`sha256:ef8d0275d6cbd467db59f57c3adc5d7c38731999e1c6a38f6bed5c8bb7072dc2`、Trivy 0.76.2結果はCritical 4 / High 125 / Medium 237 / Low 192 / Unknown 24である。Criticalはglib、SQLite、libxml2、zlibを含み、現行Debian 12 repositoryで修正版が提示されない項目が残る。CycloneDX SBOMは生成済みだが、imageはローカル候補で署名・配布provenanceなし。したがってSecurity Gateは不合格のままであり、公開・例外承認を行わない。推奨は、Playwrightをruntimeから分離した生成workerまたは更新済み基盤imageを別候補としてSecurityレビューし、到達性と修正版を再評価することである。これは本PRの接続修正を越えるimage構成変更のため独断で実装しない。
+
 ## Phase Q 成果物受入
 
 架空モデルケースは改善案9件、シナリオ3案、3年間3,215,000円・5,635,000円・7,195,000円を維持する。DOCX/PPTXは全3案の年度別計画、根拠参照、未確認・提案・期待変化の区別を確認する。切離しメモや内部追跡IDは顧客向け可視本文へ出さない。PDFとEvidence Bookは正式生成契約が未承認のため、存在を偽装せず候補Gateに残す。
@@ -70,4 +72,15 @@ Microsoft Officeで確認できない環境では合格とせず、利用者が�
 |固定image Security Gate|実測結果待ち|不可|
 |Office/PDF/Evidence Book|一部候補のみ|顧客提出不可|
 |Merge・共有DB・GCP・deploy|未承認|実施しない|
+
+## 検証記録
+
+- Node.js 24.18.0 TypeScript build: PASS。
+- Phase L局所回帰: 16 PASS。Assessment広域＋TimeRex: 288 PASS、0 FAIL、1 SKIP。SKIPは実PG/Chromiumの明示opt-inで、隔離VMでは別途1 PASSした。
+- 非browser/PostgreSQL全体回帰: 75 files、638 PASS、4 FAIL、4 SKIP。FAILは`currentDesignV1.golden.test.ts`と`freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts`内の既知4件で、PR #165までの基準比較で既存問題に分類済み。今回の新規回帰は0件。SKIPは外部AI資格情報等の明示opt-inである。
+- 隔離実環境: PostgreSQL 16固定digestとChromium固定digestでdesktop/mobileの再接続、旧版保持、切離しメモ、append-only履歴を1 PASS。試験container/networkは終了時に回収した。
+- 成果物審査SQL: PG16でMigration Ownerを関数ownerとし、制限Runtime roleのSELECT/INSERT、GENERATED→APPROVED_INTERNAL→SUPERSEDED、内部承認後RETURN拒否、UPDATE/TRUNCATE拒否、固定`search_path`、PUBLIC EXECUTE取消をPASS。案件別RLSはmapping正本未承認のため正式R6合格ではない。
+- 架空モデルケース: 3 PASS、改善案9件、3シナリオ、DOCX/PPTX 4ファイルを再生成。OOXML、日本語font指定、3案の金額・年度計画、内部情報非表示を自動検証した。Microsoft Office目視、正式PDF、Evidence Bookは未実施でGateに残す。
+- Production依存関係: 232 packages、`npm audit` 0 vulnerabilities。固定Node 24候補imageのTrivy結果は前節のとおりSecurity Gate不合格。
+- `git diff --check`: PASS。
 
