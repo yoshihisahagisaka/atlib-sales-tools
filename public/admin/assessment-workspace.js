@@ -322,25 +322,45 @@ async function restore(){
   if(drafts.length)showStage('design');
   version=saved.version;dirty=false;refreshDraftList();refreshScenarios();
   by('save-status').textContent='保存済み v'+version;
+  const history=saved.snapshot.rebindHistory||[];
+  let historyBox=by('rebind-history');
+  if(!historyBox){historyBox=document.createElement('div');historyBox.id='rebind-history';historyBox.className='status warning';by('save-status').after(historyBox);}
+  historyBox.hidden=!history.length;
+  if(history.length){const last=history.at(-1),unlinked=last.detached.researchNotes.map(note=>note.preparationItemId+'：'+(note.summary||'旧メモ')).join('、');
+    historyBox.textContent='再接続履歴 '+history.length+'件｜旧下書き v'+last.from.workspaceVersion+' → 現在 v'+version+'｜実施者 '+last.actor+'｜再確認が必要'+(unlinked?'｜未接続保持：'+unlinked:'');}
 }
 async function offerPreparationRebind(){
   const data=await request(path()+'/draft/rebind-candidate');
   if(!data.candidate)return false;
-  const saved=data.candidate.saved,current=new Set(data.candidate.currentPreparationItemIds);
-  const referenced=[...new Set([
-    ...saved.snapshot.draft.links.map(x=>x.preparationItemId),
-    ...(saved.snapshot.draft.researchNotes||[]).map(x=>x.preparationItemId),
-    ...(saved.snapshot.draft.analysis?.options||[]).flatMap(x=>x.preparationItemIds),
-  ])];
-  const retained=referenced.filter(id=>current.has(id)),removed=referenced.filter(id=>!current.has(id));
-  const message='準備情報が更新されています。旧版下書き v'+saved.version+' は変更せず、新しい準備情報へ再接続します。\n\n'
-    +'継続候補：'+(retained.join('、')||'なし')+'\n確認が必要／対象外：'+(removed.join('、')||'なし')
-    +'\n\n根拠審査・承認は引き継がれません。対応を確認して新しい下書き版を作成しますか？';
-  if(!window.confirm(message))throw Error('PREPARATION_REBIND_CONFIRMATION_REQUIRED');
-  await request(path()+'/draft/rebind',{method:'POST',headers:{'Content-Type':'application/json','X-Assessment-Workspace':'1'},body:JSON.stringify({
-    selectionId:context.selection.id,selectionVersion:context.selection.version,expectedVersion:saved.version,
-    mappings:referenced.map(id=>({fromPreparationItemId:id,toPreparationItemId:current.has(id)?id:null,confirmedByUser:true})),
+  const {saved,priorItems,currentPreparationItems}=data.candidate;
+  const overlay=document.createElement('div');overlay.style='position:fixed;inset:0;background:#0008;z-index:1000;overflow:auto;padding:3vh 3vw';
+  const panel=document.createElement('section');panel.style='max-width:900px;margin:auto;background:white;padding:24px;border-radius:10px';overlay.append(panel);
+  panel.innerHTML='<h2>準備情報更新後の下書き再接続</h2><p>旧準備情報 v'+saved.selectionVersion+'・下書き v'+saved.version+' から、準備情報 v'+context.selection.version+' へ新しい下書き版を作成します。旧版は変更しません。</p><p><strong>根拠確認・審査・承認は引き継がれません。</strong> 各項目の対応を指定してください。</p>';
+  const rows=[];
+  for(const prior of priorItems){
+    const row=document.createElement('div');row.style='border-top:1px solid #ccd6e0;padding:14px 0';
+    const title=document.createElement('strong');title.textContent=prior.id+'（'+prior.sections.join('、')+'）';row.append(title);
+    if(prior.summary){const summary=document.createElement('p');summary.textContent='旧メモ：'+prior.summary;row.append(summary);}
+    const select=document.createElement('select');select.setAttribute('aria-label',prior.id+' の対応');
+    const add=(value,label)=>{const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);};
+    if(currentPreparationItems.some(item=>item.id===prior.id))add('SAME_TARGET:'+prior.id,'同一IDの対象へ継続（再確認が必要）');
+    currentPreparationItems.filter(item=>item.id!==prior.id).forEach(item=>add('REMAP:'+item.id,'別対象へ対応：'+item.topic+'｜'+item.purpose+'｜'+item.state));
+    add('KEEP_UNLINKED:','対応先未確定として旧情報を保持');add('EXCLUDE:','対象外と判断（旧版・履歴には保持）');
+    row.append(document.createElement('br'),select);panel.append(row);rows.push({prior,select});
+  }
+  const actions=document.createElement('div');actions.style='display:flex;gap:12px;margin-top:20px';
+  const submit=document.createElement('button');submit.textContent='対応内容を確認';
+  const cancel=document.createElement('button');cancel.textContent='中止';cancel.type='button';actions.append(submit,cancel);panel.append(actions);document.body.append(overlay);
+  const mappings=await new Promise((resolve,reject)=>{
+    cancel.onclick=()=>{overlay.remove();reject(Error('PREPARATION_REBIND_CONFIRMATION_REQUIRED'));};
+    submit.onclick=()=>{const value=rows.map(({prior,select})=>{const [disposition,target]=select.value.split(':');return {fromPreparationItemId:prior.id,disposition,toPreparationItemId:target||null,confirmedByUser:true};});
+      const text=value.map(item=>item.fromPreparationItemId+' → '+(item.toPreparationItemId||item.disposition)).join('\n');
+      if(!window.confirm('以下の対応で新しい版を作成します。旧版は保持されます。\n\n'+text)){return;}overlay.remove();resolve(value);};
+  });
+  const result=await request(path()+'/draft/rebind',{method:'POST',headers:{'Content-Type':'application/json','X-Assessment-Workspace':'1'},body:JSON.stringify({
+    selectionId:context.selection.id,selectionVersion:context.selection.version,expectedVersion:saved.version,mappings,
   })});
+  window.alert('再接続版 v'+result.saved.version+' を作成しました。\n'+(result.issues.map(issue=>issue.fromPreparationItemId+'：'+issue.code).join('\n')||'追加確認事項なし')+'\n根拠審査・承認は再確認が必要です。');
   window.location.reload();return true;
 }
 async function save(){

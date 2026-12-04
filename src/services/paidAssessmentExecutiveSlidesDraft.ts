@@ -1168,10 +1168,13 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLa
       notes(slide,[rec.title,rec.rationale,...rec.conditions,...rec.alternatives]);
     }
   }
-  const roadmaps=review?.recommendation?[layout.scenarios[review.recommendation.scenarioIndex]!]:layout.scenarios;
+  // doc78 requires a multi-year plan for every presented scenario. A human
+  // recommendation is a marker, never permission to omit alternatives.
+  const roadmaps=layout.scenarios;
   for(const s of roadmaps){
+    const recommended=review?.recommendation&&layout.scenarios[review.recommendation.scenarioIndex]===s;
     const slide=make(s.id+'｜3年間の改善ロードマップ');
-    if(review?.recommendation)text(slide,'推奨案（未決定）・他案は改善計画書を参照',.8,6.69,11.5,.28,11,false,'31566F');
+    if(recommended)text(slide,'推奨候補（未決定）',.8,6.69,11.5,.28,11,false,'31566F');
     text(slide,excerpt(s.title+' ｜ '+s.priority,100),.8,1.25,11.7,.53,17,true,'31566F');
     for(const [i,y] of s.years.entries()){
       const x=.8+i*3.94,w=3.82;
@@ -1184,7 +1187,7 @@ function addWorkspaceQualitySlides(pptx:PptxGenJS,layout:WorkspacePresentationLa
       text(slide,(review?'参考見積 ':'概算 ')+excerpt(y.annual,35),x+.12,5.79,w-.24,.55,17,true,'31566F');
     }
     if(s.unplaced.length)text(slide,'未配置：'+excerpt(s.unplaced.join('、'),85),.8,6.65,11.5,.32,12,false,'9C0006');
-    notes(slide,[...(review?.recommendation?['別案の年度別計画は改善計画書を参照',...layout.scenarios.filter(x=>x!==s).flatMap(x=>[x.title,...x.years.map(y=>y.year+'年目 '+y.theme+'：'+y.activities.join('、')+'／'+y.expected+'／'+y.annual)])]:[]),s.title,'経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs,
+    notes(slide,[s.title,'経営方針：'+s.priority,'採用理由：'+s.rationale,'期待する変化：'+s.direction,'制約：'+s.tradeoffs,
       '固有の採用案：'+s.options.filter(o=>!shared.includes(o)).join('、'),
       '未配置：'+(s.unplaced.join('、')||'なし'),
       ...s.years.flatMap(y=>[y.year+'年目 '+y.theme,'取り組み：'+(y.activities.join('、')||'新規着手予定なし'),'到達状態：'+y.expected,'再判断：'+y.reassessment,'概算 '+y.annual])]);

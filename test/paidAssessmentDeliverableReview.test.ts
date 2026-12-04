@@ -1,25 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {customerReleaseAllowed,reviewDeliverableArtifact,supersedeDeliverableArtifact,type DeliverableArtifact} from '../src/domain/paidAssessmentDeliverableReview';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {customerReleaseAllowed,reviewDeliverableArtifact,supersedeDeliverableArtifact,type DeliverableArtifact,type DeliverableReviewAuthority} from '../src/domain/paidAssessmentDeliverableReview';
 
+const bytes=new TextEncoder().encode('synthetic deliverable');
+const byteHash=createHash('sha256').update(bytes).digest('hex');
 const artifact=(reviewed=true):DeliverableArtifact=>({artifactId:'11111111-1111-4111-8111-111111111111',caseId:'22222222-2222-4222-8222-222222222222',version:3,
-  format:'DOCX',artifactSha256:'a'.repeat(64),preparationSelection:{id:'33333333-3333-4333-8333-333333333333',version:2,hash:'b'.repeat(64)},
+  format:'DOCX',artifactSha256:byteHash,preparationSelection:{id:'33333333-3333-4333-8333-333333333333',version:2,hash:'b'.repeat(64)},
   workspace:{version:5,hash:'c'.repeat(64)},evidenceReviewHash:reviewed?'d'.repeat(64):null,optionScenarioReviewHash:reviewed?'e'.repeat(64):null,
   status:'INTERNAL_REVIEW',generatedBy:'consultant@example.test',generatedAt:'2026-12-03T01:00:00.000Z',
   events:[{sequence:1,action:'GENERATED',actor:'consultant@example.test',at:'2026-12-03T01:00:00.000Z',reason:null}]});
+const authority=(permissions:DeliverableReviewAuthority['permissions']=['DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']):DeliverableReviewAuthority=>({
+  authenticatedActor:'reviewer@example.test',serverAt:'2026-12-03T02:00:00.000Z',permissions,current:{
+    preparationSelectionId:'33333333-3333-4333-8333-333333333333',preparationSelectionVersion:2,preparationSelectionHash:'b'.repeat(64),
+    workspaceVersion:5,workspaceHash:'c'.repeat(64),evidenceReviewHash:'d'.repeat(64),optionScenarioReviewHash:'e'.repeat(64),
+  }});
 
 test('internal approval binds exact bytes and sources but never becomes customer release',()=>{
-  const approved=reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',actor:'reviewer@example.test',at:'2026-12-03T02:00:00.000Z',reason:'internal review complete',expectedVersion:3,expectedArtifactSha256:'a'.repeat(64)});
+  const approved=reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:'internal review complete',expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes);
   assert.equal(approved.status,'INTERNALLY_APPROVED');assert.equal(approved.events.at(-1)?.actor,'reviewer@example.test');
   assert.equal(customerReleaseAllowed(approved),false);
 });
 
 test('rejects stale bytes, absent authority bindings and approval reuse after return or supersede',()=>{
-  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',actor:'reviewer@example.test',at:'2026-12-03T02:00:00.000Z',reason:null,expectedVersion:3,expectedArtifactSha256:'f'.repeat(64)}),/conflict/);
-  assert.throws(()=>reviewDeliverableArtifact(artifact(false),{action:'APPROVE_INTERNAL',actor:'reviewer@example.test',at:'2026-12-03T02:00:00.000Z',reason:null,expectedVersion:3,expectedArtifactSha256:'a'.repeat(64)}),/bindings/);
-  const returned=reviewDeliverableArtifact(artifact(),{action:'RETURN',actor:'reviewer@example.test',at:'2026-12-03T02:00:00.000Z',reason:'revise',expectedVersion:3,expectedArtifactSha256:'a'.repeat(64)});
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:'f'.repeat(64)},authority(),bytes),/conflict/);
+  assert.throws(()=>reviewDeliverableArtifact(artifact(false),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes),/stale/);
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority(),new Uint8Array([1])),/bytes/);
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority([]),bytes),/permission/);
+  const returned=reviewDeliverableArtifact(artifact(),{action:'RETURN',reason:'revise',expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes);
   assert.equal(returned.status,'RETURNED');
-  assert.throws(()=>reviewDeliverableArtifact(returned,{action:'APPROVE_INTERNAL',actor:'reviewer@example.test',at:'2026-12-03T03:00:00.000Z',reason:null,expectedVersion:3,expectedArtifactSha256:'a'.repeat(64)}),/not reviewable/);
-  const superseded=supersedeDeliverableArtifact(artifact(),'consultant@example.test','2026-12-03T04:00:00.000Z','source changed');
+  assert.throws(()=>reviewDeliverableArtifact(returned,{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},{...authority(),serverAt:'2026-12-03T03:00:00.000Z'},bytes),/not reviewable/);
+  const superseded=supersedeDeliverableArtifact(artifact(),{...authority(),serverAt:'2026-12-03T04:00:00.000Z'},'source changed');
   assert.equal(superseded.status,'SUPERSEDED');assert.equal(customerReleaseAllowed(superseded),false);
+  const approved=reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes);
+  assert.equal(supersedeDeliverableArtifact(approved,{...authority(),serverAt:'2026-12-03T04:00:00.000Z'},'new source version').status,'SUPERSEDED');
+});
+
+test('rejects forged event order, status projection and client-like timestamps',()=>{
+  const wrong={...artifact(),status:'INTERNALLY_APPROVED' as const};
+  assert.throws(()=>reviewDeliverableArtifact(wrong,{action:'RETURN',reason:'x',expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes),/status\/event/);
+  const sequence=artifact();sequence.events[0]!.sequence=2;
+  assert.throws(()=>reviewDeliverableArtifact(sequence,{action:'RETURN',reason:'x',expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes),/origin/);
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'RETURN',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes),/reason/);
+});
+
+test('SQL event serialization preserves least-privilege runtime INSERT',()=>{
+  const sql=readFileSync(join(process.cwd(),'prototypes/paid-assessment-work-tool/deliverable-review.sql'),'utf8');
+  assert.match(sql,/validate_assessment_deliverable_event\(\)\s*\nRETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public/);
+  assert.match(sql,/WHERE id=NEW\.artifact_id FOR UPDATE/);
+  assert.match(sql,/-- No grants: R6 role\/ACL and customer release authority remain approval gates\./);
 });
