@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {z} from 'zod/v3';
 
 const hash=z.string().regex(/^[0-9a-f]{64}$/);
@@ -15,29 +16,68 @@ export const deliverableArtifactSchema=z.object({
 }).strict();
 export type DeliverableArtifact=z.infer<typeof deliverableArtifactSchema>;
 export const deliverableReviewActionSchema=z.object({
-  action:z.enum(['RETURN','APPROVE_INTERNAL']),actor:identity,at:z.string().datetime(),reason:z.string().trim().min(1).max(2000).nullable(),
+  action:z.enum(['RETURN','APPROVE_INTERNAL']),reason:z.string().trim().min(1).max(2000).nullable(),
   expectedVersion:z.number().int().positive(),expectedArtifactSha256:hash,
 }).strict();
 export type DeliverableReviewAction=z.infer<typeof deliverableReviewActionSchema>;
+export const deliverableReviewAuthoritySchema=z.object({
+  authenticatedActor:identity,serverAt:z.string().datetime(),permissions:z.array(z.enum(['DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE'])).max(3),
+  current:z.object({preparationSelectionId:z.string().uuid(),preparationSelectionVersion:z.number().int().positive(),preparationSelectionHash:hash,
+    workspaceVersion:z.number().int().positive(),workspaceHash:hash,evidenceReviewHash:hash,optionScenarioReviewHash:hash}).strict(),
+}).strict();
+export type DeliverableReviewAuthority=z.infer<typeof deliverableReviewAuthoritySchema>;
 
-export function reviewDeliverableArtifact(input:DeliverableArtifact,action:DeliverableReviewAction):DeliverableArtifact{
+function stateFromEvents(artifact:DeliverableArtifact):DeliverableArtifact['status']{
+  if(artifact.events.length<1||artifact.events[0]?.sequence!==1||artifact.events[0]?.action!=='GENERATED')throw new TypeError('Invalid deliverable event origin');
+  let state:DeliverableArtifact['status']='INTERNAL_REVIEW',last=-Infinity;
+  artifact.events.forEach((event,index)=>{
+    if(event.sequence!==index+1||Date.parse(event.at)<last)throw new TypeError('Invalid deliverable event order');
+    last=Date.parse(event.at);
+    if(index===0){if(event.actor!==artifact.generatedBy||event.at!==artifact.generatedAt)throw new TypeError('Generated event mismatch');return;}
+    if(event.action==='GENERATED')throw new TypeError('Duplicate generated event');
+    if(state==='SUPERSEDED')throw new TypeError('Event after supersede');
+    if(event.action==='RETURNED'){
+      if(state!=='INTERNAL_REVIEW'||!event.reason)throw new TypeError('Invalid return transition');state='RETURNED';
+    }else if(event.action==='APPROVED_INTERNAL'){
+      if(state!=='INTERNAL_REVIEW')throw new TypeError('Invalid approval transition');state='INTERNALLY_APPROVED';
+    }else state='SUPERSEDED';
+  });
+  if(state!==artifact.status)throw new TypeError('Deliverable status/event mismatch');
+  return state;
+}
+function verifyCurrent(artifact:DeliverableArtifact,authority:DeliverableReviewAuthority,bytes:Uint8Array){
+  if(createHash('sha256').update(bytes).digest('hex')!==artifact.artifactSha256)throw new TypeError('Deliverable bytes mismatch');
+  const c=authority.current,p=artifact.preparationSelection,w=artifact.workspace;
+  if(p.id!==c.preparationSelectionId||p.version!==c.preparationSelectionVersion||p.hash!==c.preparationSelectionHash||
+    w.version!==c.workspaceVersion||w.hash!==c.workspaceHash||artifact.evidenceReviewHash!==c.evidenceReviewHash||artifact.optionScenarioReviewHash!==c.optionScenarioReviewHash)
+    throw new TypeError('Deliverable source is stale');
+}
+
+export function reviewDeliverableArtifact(input:DeliverableArtifact,action:DeliverableReviewAction,authorityInput:DeliverableReviewAuthority,actualBytes:Uint8Array):DeliverableArtifact{
   const artifact=deliverableArtifactSchema.parse(structuredClone(input));
   const command=deliverableReviewActionSchema.parse(action);
+  const authority=deliverableReviewAuthoritySchema.parse(authorityInput);
+  stateFromEvents(artifact);verifyCurrent(artifact,authority,actualBytes);
   if(artifact.version!==command.expectedVersion||artifact.artifactSha256!==command.expectedArtifactSha256)throw new TypeError('Deliverable version conflict');
   if(artifact.status==='SUPERSEDED')throw new TypeError('Superseded deliverable cannot be reviewed');
-  if(command.action==='APPROVE_INTERNAL'&&(!artifact.evidenceReviewHash||!artifact.optionScenarioReviewHash))
-    throw new TypeError('Authorized review bindings required');
+  const permission=command.action==='RETURN'?'DELIVERABLE_RETURN':'DELIVERABLE_APPROVE_INTERNAL';
+  if(!authority.permissions.includes(permission))throw new TypeError('Deliverable review permission denied');
+  if(command.action==='RETURN'&&!command.reason)throw new TypeError('Return reason required');
   if(command.action==='APPROVE_INTERNAL'&&artifact.status!=='INTERNAL_REVIEW')throw new TypeError('Deliverable is not reviewable');
   if(command.action==='RETURN'&&artifact.status==='RETURNED')throw new TypeError('Deliverable already returned');
+  if(artifact.events.length>=100)throw new TypeError('Deliverable event limit reached');
   return {...artifact,status:command.action==='RETURN'?'RETURNED':'INTERNALLY_APPROVED',events:[...artifact.events,{
-    sequence:artifact.events.length+1,action:command.action==='RETURN'?'RETURNED':'APPROVED_INTERNAL',actor:command.actor,at:command.at,reason:command.reason,
+    sequence:artifact.events.length+1,action:command.action==='RETURN'?'RETURNED':'APPROVED_INTERNAL',actor:authority.authenticatedActor,at:authority.serverAt,reason:command.reason,
   }]};
 }
 
-export function supersedeDeliverableArtifact(input:DeliverableArtifact,actor:string,at:string,reason:string):DeliverableArtifact{
+export function supersedeDeliverableArtifact(input:DeliverableArtifact,authorityInput:DeliverableReviewAuthority,reason:string):DeliverableArtifact{
   const artifact=deliverableArtifactSchema.parse(structuredClone(input));
+  const authority=deliverableReviewAuthoritySchema.parse(authorityInput);stateFromEvents(artifact);
   if(artifact.status==='SUPERSEDED')throw new TypeError('Deliverable already superseded');
-  const event={sequence:artifact.events.length+1,action:'SUPERSEDED' as const,actor,at,reason};
+  if(!authority.permissions.includes('DELIVERABLE_SUPERSEDE'))throw new TypeError('Deliverable supersede permission denied');
+  if(artifact.events.length>=100)throw new TypeError('Deliverable event limit reached');
+  const event={sequence:artifact.events.length+1,action:'SUPERSEDED' as const,actor:authority.authenticatedActor,at:authority.serverAt,reason};
   deliverableArtifactSchema.shape.events.element.parse(event);
   return {...artifact,status:'SUPERSEDED',events:[...artifact.events,event]};
 }

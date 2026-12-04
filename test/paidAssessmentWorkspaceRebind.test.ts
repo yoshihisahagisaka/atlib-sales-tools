@@ -21,8 +21,8 @@ const snapshot:WorkspaceSnapshot={patterns:[],draft:{
 test('explicitly rebinds reusable work while resetting every review or approval carry-forward',()=>{
   const before=contentHash(snapshot);
   const result=rebindWorkspaceDraft(snapshot,preparation(['new-a','new-b']),[
-    {fromPreparationItemId:'old-a',toPreparationItemId:'new-a',confirmedByUser:true},
-    {fromPreparationItemId:'old-b',toPreparationItemId:'new-b',confirmedByUser:true},
+    {fromPreparationItemId:'old-a',disposition:'REMAP',toPreparationItemId:'new-a',confirmedByUser:true},
+    {fromPreparationItemId:'old-b',disposition:'REMAP',toPreparationItemId:'new-b',confirmedByUser:true},
   ]);
   assert.deepEqual(result.draft.links.map(x=>x.preparationItemId),['new-a','new-b']);
   assert.equal(result.draft.researchNotes?.[0]?.preparationItemId,'new-a');
@@ -36,23 +36,27 @@ test('explicitly rebinds reusable work while resetting every review or approval 
 
 test('keeps removed preparation references as explicit issues without deleting options or scenarios',()=>{
   const result=rebindWorkspaceDraft(snapshot,preparation(['new-a']),[
-    {fromPreparationItemId:'old-a',toPreparationItemId:'new-a',confirmedByUser:true},
-    {fromPreparationItemId:'old-b',toPreparationItemId:null,confirmedByUser:true},
+    {fromPreparationItemId:'old-a',disposition:'REMAP',toPreparationItemId:'new-a',confirmedByUser:true},
+    {fromPreparationItemId:'old-b',disposition:'KEEP_UNLINKED',toPreparationItemId:null,confirmedByUser:true},
   ]);
   assert.deepEqual(result.draft.links.map(x=>x.preparationItemId),['new-a']);
   assert.deepEqual(result.draft.analysis?.options[0]?.preparationItemIds,['new-a']);
   assert.equal(result.draft.options.length,1);assert.equal(result.draft.scenarios?.length,1);
-  assert.equal(result.issues.find(x=>x.fromPreparationItemId==='old-b')?.code,'REMOVED');
+  assert.equal(result.issues.find(x=>x.fromPreparationItemId==='old-b')?.code,'UNLINKED');
 });
 
 test('rejects automatic identity matching and invalid or duplicate human mappings',()=>{
   assert.throws(()=>rebindWorkspaceDraft(snapshot,preparation(['old-a','old-b']),[]),/Explicit mapping/);
   assert.throws(()=>rebindWorkspaceDraft(snapshot,preparation(['new-a']),[
-    {fromPreparationItemId:'old-a',toPreparationItemId:'new-a',confirmedByUser:true},
-    {fromPreparationItemId:'old-a',toPreparationItemId:'new-a',confirmedByUser:true},
+    {fromPreparationItemId:'old-a',disposition:'REMAP',toPreparationItemId:'new-a',confirmedByUser:true},
+    {fromPreparationItemId:'old-a',disposition:'REMAP',toPreparationItemId:'new-a',confirmedByUser:true},
   ]),/Duplicate/);
   assert.throws(()=>rebindWorkspaceDraft(snapshot,preparation(['new-a']),[
-    {fromPreparationItemId:'old-a',toPreparationItemId:'absent',confirmedByUser:true},
-    {fromPreparationItemId:'old-b',toPreparationItemId:null,confirmedByUser:true},
+    {fromPreparationItemId:'old-a',disposition:'REMAP',toPreparationItemId:'absent',confirmedByUser:true},
+    {fromPreparationItemId:'old-b',disposition:'EXCLUDE',toPreparationItemId:null,confirmedByUser:true},
   ]),/Unknown/);
+  assert.throws(()=>rebindWorkspaceDraft(snapshot,preparation(['new-a']),[
+    {fromPreparationItemId:'old-a',disposition:'REMAP',toPreparationItemId:'new-a',confirmedByUser:true},
+    {fromPreparationItemId:'old-b',disposition:'REMAP',toPreparationItemId:'new-a',confirmedByUser:true},
+  ]),/Many-to-one/);
 });

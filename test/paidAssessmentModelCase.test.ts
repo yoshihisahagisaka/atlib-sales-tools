@@ -45,6 +45,7 @@ test('generate current workspace and full review simulation using existing Offic
   const goalSlide=slideXmls.find(xml=>xml.includes('目指す未来・改善の方向性'))!;
   assert.ok(goalSlide.includes('共通施策を基盤に'));
   assert.ok(!goalSlide.includes('改善01'));
+  assert.equal(slideXmls.filter(xml=>xml.includes('3年間の改善ロードマップ')).length,3);
   const notes=Object.entries(reviewedZip).filter(([key])=>/^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(key)).map(([,value])=>strFromU8(value)).join('\n');
   assert.ok(notes.includes('内部追跡ID：gap-identity'));
   for(const out of [word,reviewedWord]){

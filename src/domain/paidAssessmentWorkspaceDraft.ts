@@ -60,7 +60,15 @@ export const workspaceWriteSchema=z.object({
 }).strict();
 export type WorkspaceDraft=z.infer<typeof workspaceDraftSchema>;
 export type WorkspaceWrite=z.infer<typeof workspaceWriteSchema>;
-export interface WorkspaceSnapshot {draft:WorkspaceDraft;patterns:WorkPattern[]}
+export interface WorkspaceRebindRecord {
+  from:{selectionId:string;selectionVersion:number;workspaceVersion:number;snapshotHash:string};
+  to:{selectionId:string;selectionVersion:number;preparationHash:string};
+  actor:string;recordedAt:string;
+  mappings:Array<{fromPreparationItemId:string;disposition:'SAME_TARGET'|'REMAP'|'KEEP_UNLINKED'|'EXCLUDE';toPreparationItemId:string|null}>;
+  issues:Array<{fromPreparationItemId:string;code:'EXCLUDED'|'UNLINKED'|'RECONFIRM_REQUIRED';affected:string[]}>;
+  detached:{links:WorkspaceDraft['links'];researchNotes:NonNullable<WorkspaceDraft['researchNotes']>;analysisReferences:Array<{optionId:string;preparationItemId:string}>};
+}
+export interface WorkspaceSnapshot {draft:WorkspaceDraft;patterns:WorkPattern[];rebindHistory?:WorkspaceRebindRecord[]}
 export function buildWorkspaceSnapshot(input:WorkspaceDraft,preparation:PreparationOutput,
   current:readonly WorkPattern[],previous:readonly WorkPattern[]=[]):WorkspaceSnapshot{
   const draft=workspaceDraftSchema.parse(input);

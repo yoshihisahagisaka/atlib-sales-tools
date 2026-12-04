@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import {contentHash} from '../domain/diagnosisReport';
-import {buildWorkspaceSnapshot,workspaceDraftSchema,workspaceWriteSchema,type WorkspaceSnapshot,type WorkspaceWrite} from '../domain/paidAssessmentWorkspaceDraft';
+import {buildWorkspaceSnapshot,workspaceDraftSchema,workspaceResearchNoteSchema,workspaceWriteSchema,type WorkspaceSnapshot,type WorkspaceWrite,type WorkspaceRebindRecord} from '../domain/paidAssessmentWorkspaceDraft';
 import {rebindWorkspaceDraft,workspaceRebindSchema,type WorkspaceRebindInput,type WorkspaceRebindIssue} from '../domain/paidAssessmentWorkspaceRebind';
 import {masterBodySchema,patternIdSchema,type AssessmentWorkMasterStore} from './assessmentWorkMasterRepo';
 import type {PaidAssessmentPreparationSelectionRepo,PreparationSelectionView,SavedPreparationSelection} from './paidAssessmentPreparationSelectionRepo';
@@ -16,11 +16,22 @@ export interface StoredWorkspaceDraft {
 export interface WorkspaceDraftStore{
   latest(caseId:string,actor:string):Promise<StoredWorkspaceDraft|null>;
   save(caseId:string,actor:string,input:WorkspaceWrite):Promise<StoredWorkspaceDraft>;
-  rebindCandidate?(caseId:string,actor:string):Promise<{saved:StoredWorkspaceDraft;currentPreparationItemIds:string[]}|null>;
+  rebindCandidate?(caseId:string,actor:string):Promise<{saved:StoredWorkspaceDraft;
+    priorItems:Array<{id:string;sections:string[];summary:string|null}>;
+    currentPreparationItems:Array<{id:string;topic:string;purpose:string;state:string}>}|null>;
   rebind?(caseId:string,actor:string,input:WorkspaceRebindInput):Promise<{saved:StoredWorkspaceDraft;issues:WorkspaceRebindIssue[];reviewCarryForward:false}>;
 }
+const rebindRecordSchema=z.object({
+  from:z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),workspaceVersion:z.number().int().positive(),snapshotHash:z.string().regex(/^[0-9a-f]{64}$/)}).strict(),
+  to:z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),preparationHash:z.string().regex(/^[0-9a-f]{64}$/)}).strict(),
+  actor:z.string().trim().min(1).max(200),recordedAt:z.string().datetime(),
+  mappings:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),disposition:z.enum(['SAME_TARGET','REMAP','KEEP_UNLINKED','EXCLUDE']),toPreparationItemId:z.string().min(1).max(200).nullable()}).strict()).max(100),
+  issues:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),code:z.enum(['EXCLUDED','UNLINKED','RECONFIRM_REQUIRED']),affected:z.array(z.string()).max(10)}).strict()).max(100),
+  detached:z.object({links:z.array(workspaceDraftSchema.shape.links.element).max(100),researchNotes:z.array(workspaceResearchNoteSchema).max(100),analysisReferences:z.array(z.object({optionId:z.string().min(1).max(100),preparationItemId:z.string().min(1).max(200)}).strict()).max(1000)}).strict(),
+}).strict();
 const snapshotSchema=z.object({draft:workspaceDraftSchema,patterns:z.array(masterBodySchema.extend({
-  id:patternIdSchema,revision:z.number().int().positive().max(2147483647)}).strict()).max(100)}).strict();
+  id:patternIdSchema,revision:z.number().int().positive().max(2147483647)}).strict()).max(100),
+  rebindHistory:z.array(rebindRecordSchema).max(100).optional()}).strict();
 type Row={source_case_id:string;handoff_id:string;selection_id:string;selection_version:number;version:number;draft_json:unknown;draft_hash:string};
 const columns='source_case_id,handoff_id,selection_id,selection_version,version,draft_json,draft_hash';
 function decodeRaw(row:Row):StoredWorkspaceDraft{
@@ -66,6 +77,7 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
       let snapshot:WorkspaceSnapshot;
       try{snapshot=buildWorkspaceSnapshot(value.draft,preparation,current,previous?.snapshot.patterns);}
       catch{throw new WorkspaceDraftError(400,'INVALID_WORKSPACE_REFERENCES');}
+      if(previous?.snapshot.rebindHistory)snapshot={...snapshot,rebindHistory:structuredClone(previous.snapshot.rebindHistory)};
       const hash=contentHash(snapshot);
       if(previous&&contentHash(previous.snapshot)===hash)return previous;
       const result=await client.query<Row>(
@@ -86,7 +98,15 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
         throw new WorkspaceDraftError(409,'WORKSPACE_INTEGRITY_MISMATCH');
       const prior=decodeRaw(row);
       if(prior.selectionId===saved.id&&prior.selectionVersion===saved.version)return null;
-      return {saved:prior,currentPreparationItemIds:[...preparation.confirmed,...preparation.toConfirm,...preparation.unknownWithoutAction].map(item=>item.id)};
+      const sections=new Map<string,Set<string>>();
+      const add=(id:string,section:string)=>{const set=sections.get(id)??new Set<string>();set.add(section);sections.set(id,set);};
+      prior.snapshot.draft.links.forEach(item=>add(item.preparationItemId,'THEME_LINK'));
+      (prior.snapshot.draft.researchNotes??[]).forEach(item=>add(item.preparationItemId,'RESEARCH_NOTE'));
+      (prior.snapshot.draft.analysis?.options??[]).forEach(item=>item.preparationItemIds.forEach(id=>add(id,'OPTION_ANALYSIS')));
+      const summaries=new Map((prior.snapshot.draft.researchNotes??[]).map(note=>[note.preparationItemId,note.summary||note.referenceNote||null]));
+      return {saved:prior,priorItems:[...sections].map(([id,value])=>({id,sections:[...value],summary:summaries.get(id)??null})),
+        currentPreparationItems:[...preparation.confirmed,...preparation.toConfirm,...preparation.unknownWithoutAction]
+          .map(item=>({id:item.id,topic:item.topic,purpose:item.purpose,state:item.state}))};
     });
   }
   async rebind(caseId:string,actor:string,input:WorkspaceRebindInput){
@@ -112,6 +132,22 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
       let snapshot:WorkspaceSnapshot;
       try{snapshot=buildWorkspaceSnapshot(rebound.draft,preparation,await this.master.list(),previous.snapshot.patterns);}
       catch{throw new WorkspaceDraftError(400,'INVALID_WORKSPACE_REFERENCES');}
+      const clock=await client.query<{now:Date|string}>('SELECT now() AS now');
+      const recordedAt=new Date(clock.rows[0]!.now).toISOString();
+      const detached={
+        links:previous.snapshot.draft.links.filter(item=>value.mappings.find(mapping=>mapping.fromPreparationItemId===item.preparationItemId)?.toPreparationItemId===null),
+        researchNotes:(previous.snapshot.draft.researchNotes??[]).filter(item=>value.mappings.find(mapping=>mapping.fromPreparationItemId===item.preparationItemId)?.toPreparationItemId===null),
+        analysisReferences:(previous.snapshot.draft.analysis?.options??[]).flatMap(option=>option.preparationItemIds
+          .filter(id=>value.mappings.find(mapping=>mapping.fromPreparationItemId===id)?.toPreparationItemId===null)
+          .map(preparationItemId=>({optionId:option.optionId,preparationItemId}))),
+      };
+      const record:WorkspaceRebindRecord={
+        from:{selectionId:previous.selectionId,selectionVersion:previous.selectionVersion,workspaceVersion:previous.version,snapshotHash:contentHash(previous.snapshot)},
+        to:{selectionId:saved.id,selectionVersion:saved.version,preparationHash:rebound.targetHash},actor,recordedAt,
+        mappings:value.mappings.map(({fromPreparationItemId,disposition,toPreparationItemId})=>({fromPreparationItemId,disposition,toPreparationItemId})),
+        issues:rebound.issues,detached,
+      };
+      snapshot={...snapshot,rebindHistory:[...(previous.snapshot.rebindHistory??[]),record]};
       const next=previous.version+1,hash=contentHash(snapshot);
       const inserted=await client.query<Row>(
         `INSERT INTO paid_assessment_workspace_draft_v1(id,source_case_id,handoff_id,selection_id,selection_version,version,draft_json,draft_hash,created_by_user_id)
