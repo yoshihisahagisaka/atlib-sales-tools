@@ -29,7 +29,7 @@ CREATE TABLE paid_assessment_deliverable_review_event_v1 (
 CREATE FUNCTION prevent_assessment_deliverable_history_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Assessment deliverable history is append-only'; END $$;
 CREATE FUNCTION validate_assessment_deliverable_event()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE prior_action TEXT; prior_sequence INTEGER; evidence_hash TEXT; option_hash TEXT;
 BEGIN
   -- Serialize event insertion for one immutable artifact. The application must

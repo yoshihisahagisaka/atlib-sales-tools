@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {customerReleaseAllowed,reviewDeliverableArtifact,supersedeDeliverableArtifact,type DeliverableArtifact,type DeliverableReviewAuthority} from '../src/domain/paidAssessmentDeliverableReview';
 
 const bytes=new TextEncoder().encode('synthetic deliverable');
@@ -42,4 +44,11 @@ test('rejects forged event order, status projection and client-like timestamps',
   const sequence=artifact();sequence.events[0]!.sequence=2;
   assert.throws(()=>reviewDeliverableArtifact(sequence,{action:'RETURN',reason:'x',expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes),/origin/);
   assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'RETURN',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes),/reason/);
+});
+
+test('SQL event serialization preserves least-privilege runtime INSERT',()=>{
+  const sql=readFileSync(join(process.cwd(),'prototypes/paid-assessment-work-tool/deliverable-review.sql'),'utf8');
+  assert.match(sql,/validate_assessment_deliverable_event\(\)\s*\nRETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public/);
+  assert.match(sql,/WHERE id=NEW\.artifact_id FOR UPDATE/);
+  assert.match(sql,/-- No grants: R6 role\/ACL and customer release authority remain approval gates\./);
 });
