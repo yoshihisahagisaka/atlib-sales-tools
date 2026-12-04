@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unzipSync,strFromU8} from 'fflate';
 import {contentHash} from '../src/domain/diagnosisReport';
-import {buildWorkspaceSnapshot,type WorkspaceDraft} from '../src/domain/paidAssessmentWorkspaceDraft';
+import {buildWorkspaceSnapshot,type WorkspaceDraft,type WorkspaceSnapshot} from '../src/domain/paidAssessmentWorkspaceDraft';
 import {connectWorkspaceReview,type WorkspaceReviewInput} from '../src/domain/paidAssessmentWorkspaceReviewBridge';
 import type {PreparationOutput} from '../src/domain/paidAssessmentPreparation';
 import {renderPaidAssessmentWordDraft} from '../src/services/paidAssessmentWordDraft';
@@ -21,6 +21,14 @@ const draft:WorkspaceDraft={links:[],options:[option,{...option,id:'b',timing:'Y
   {id:'s',title:'段階的改善',sharedCostsReviewed:true,allocations:[{optionId:'a',runningMonths:[6,12,12]},{optionId:'b',runningMonths:[0,3,12]}]}
 ]};
 const snap=buildWorkspaceSnapshot(draft,prep,[]);
+const reboundSnapshot=():WorkspaceSnapshot=>({...structuredClone(snap),rebindHistory:[{
+  from:{selectionId:'11111111-1111-4111-8111-111111111111',selectionVersion:1,workspaceVersion:4,snapshotHash:'1'.repeat(64)},
+  to:{selectionId:'22222222-2222-4222-8222-222222222222',selectionVersion:2,preparationHash:'2'.repeat(64)},
+  actor:'operator@example.test',recordedAt:'2026-12-05T00:00:00.000Z',
+  mappings:[{fromPreparationItemId:'removed-item',disposition:'KEEP_UNLINKED',toPreparationItemId:null}],
+  issues:[{fromPreparationItemId:'removed-item',code:'UNLINKED',affected:['RESEARCH_NOTE']}],
+  detached:{links:[],researchNotes:[{preparationItemId:'removed-item',progress:'ORGANIZED',summary:'PRIVATE_DETACHED_SENTINEL',referenceNote:'PRIVATE_REFERENCE_SENTINEL',gapMemo:'PRIVATE_GAP_SENTINEL',nextCheck:'PRIVATE_NEXT_SENTINEL'}],analysisReferences:[]},
+}]});
 function fixture():WorkspaceReviewInput{
   const text={title:'運用整備',purpose:'改善する',activities:['確認と整備'],expectedChange:'負担軽減',verificationApproach:'計測',
     prerequisites:['対象範囲確認'],risks:['負荷'],reassessmentTrigger:'年度末に再評価',openQuestions:[]};
@@ -86,4 +94,18 @@ test('review bridge feeds existing real Word and PowerPoint draft renderers',asy
     assert.ok(xml.includes('1,450,000円'));
     assert.ok(xml.includes('段階的改善'));
   }
+});
+
+test('rebind history remains hash-bound through review while detached notes stay out of deliverables',async()=>{
+  const source=reboundSnapshot(),input={...fixture(),workspaceHash:contentHash(source)};
+  const result=connectWorkspaceReview(source,prep,input);
+  assert.equal(result.projection.readiness,'REVIEWABLE_DRAFT');
+  const word=await renderPaidAssessmentWordDraft(result.assessment);
+  const slides=await renderPaidAssessmentExecutiveSlidesDraft({assessment:result.assessment,slides:[{sectionId:'summary',statementIds:['future','proposal']}]});
+  for(const output of [word,slides]){
+    const all=Object.entries(unzipSync(new Uint8Array(output.bytes))).filter(([name])=>name.endsWith('.xml')).map(([,value])=>strFromU8(value)).join('\n');
+    assert.ok(!all.includes('PRIVATE_DETACHED_SENTINEL'));assert.ok(!all.includes('PRIVATE_REFERENCE_SENTINEL'));
+  }
+  const tampered=structuredClone(source);tampered.rebindHistory![0]!.detached.researchNotes[0]!.summary='changed';
+  assert.throws(()=>connectWorkspaceReview(tampered,prep,input),/source stale/);
 });

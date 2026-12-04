@@ -336,6 +336,21 @@ async function offerPreparationRebind(){
   const overlay=document.createElement('div');overlay.style='position:fixed;inset:0;background:#0008;z-index:1000;overflow:auto;padding:3vh 3vw';
   const panel=document.createElement('section');panel.style='max-width:900px;margin:auto;background:white;padding:24px;border-radius:10px';overlay.append(panel);
   panel.innerHTML='<h2>準備情報更新後の下書き再接続</h2><p>旧準備情報 v'+saved.selectionVersion+'・下書き v'+saved.version+' から、準備情報 v'+context.selection.version+' へ新しい下書き版を作成します。旧版は変更しません。</p><p><strong>根拠確認・審査・承認は引き継がれません。</strong> 各項目の対応を指定してください。</p>';
+  const history=saved.snapshot.rebindHistory||[];
+  if(history.length){
+    const details=document.createElement('details'),summary=document.createElement('summary');
+    summary.textContent='過去の再接続履歴と切離し情報（'+history.length+'件）';details.append(summary);
+    for(const record of history){
+      const item=document.createElement('section');item.style='border-top:1px solid #ccd6e0;padding:10px 0';
+      item.append(el('strong','下書き v'+record.from.workspaceVersion+'｜準備 v'+record.from.selectionVersion+' → v'+record.to.selectionVersion+'｜'+record.actor+'｜'+record.recordedAt));
+      const mappings=el('ul');for(const mapping of record.mappings)mappings.append(el('li',mapping.fromPreparationItemId+' → '+(mapping.toPreparationItemId||mapping.disposition)));item.append(mappings);
+      const detached=[...record.detached.researchNotes.map(note=>'調査メモ '+note.preparationItemId+'：'+(note.summary||'要約なし')),
+        ...record.detached.links.map(link=>'テーマ対応 '+link.preparationItemId),...record.detached.analysisReferences.map(ref=>'分析参照 '+ref.optionId+' / '+ref.preparationItemId)];
+      if(detached.length){item.append(el('p','切離し保持：'));const list=el('ul');for(const value of detached)list.append(el('li',value));item.append(list);}
+      details.append(item);
+    }
+    panel.append(details);
+  }
   const rows=[];
   for(const prior of priorItems){
     const row=document.createElement('div');row.style='border-top:1px solid #ccd6e0;padding:14px 0';
@@ -346,6 +361,7 @@ async function offerPreparationRebind(){
     if(currentPreparationItems.some(item=>item.id===prior.id))add('SAME_TARGET:'+prior.id,'同一IDの対象へ継続（再確認が必要）');
     currentPreparationItems.filter(item=>item.id!==prior.id).forEach(item=>add('REMAP:'+item.id,'別対象へ対応：'+item.topic+'｜'+item.purpose+'｜'+item.state));
     add('KEEP_UNLINKED:','対応先未確定として旧情報を保持');add('EXCLUDE:','対象外と判断（旧版・履歴には保持）');
+    select.value='KEEP_UNLINKED:';
     row.append(document.createElement('br'),select);panel.append(row);rows.push({prior,select});
   }
   const actions=document.createElement('div');actions.style='display:flex;gap:12px;margin-top:20px';

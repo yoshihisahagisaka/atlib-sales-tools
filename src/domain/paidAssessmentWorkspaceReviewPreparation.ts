@@ -1,4 +1,4 @@
-import {buildWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
+import {normalizeWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
 import type {PreparationOutput} from './paidAssessmentPreparation';
 import {reviewPaidAssessmentGaps,type GapReviewItem} from './paidAssessmentGapReview';
 import {reviewPaidAssessmentRootCauses} from './paidAssessmentRootCauseReview';
@@ -12,7 +12,7 @@ const nonblank=(s:string)=>s.trim().length>0;
  * a confirmed difference, authenticated Core reference, or customer decision.
  */
 export function buildWorkspaceReviewPreparation(snapshot:WorkspaceSnapshot,preparation:PreparationOutput){
-  const {draft}=buildWorkspaceSnapshot(snapshot.draft,preparation,[],snapshot.patterns);
+  const {draft}=normalizeWorkspaceSnapshot(snapshot,preparation);
   const sources=new Map([...preparation.confirmed,...preparation.toConfirm,...preparation.unknownWithoutAction].map(i=>[i.id,i]));
   const notes=new Map((draft.researchNotes??[]).map(n=>[n.preparationItemId,n]));
   const optionInputs=new Map((draft.analysis?.options??[]).map(a=>[a.optionId,a]));

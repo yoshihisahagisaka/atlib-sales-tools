@@ -14,6 +14,7 @@ const artifact=(reviewed=true):DeliverableArtifact=>({artifactId:'11111111-1111-
   events:[{sequence:1,action:'GENERATED',actor:'consultant@example.test',at:'2026-12-03T01:00:00.000Z',reason:null}]});
 const authority=(permissions:DeliverableReviewAuthority['permissions']=['DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']):DeliverableReviewAuthority=>({
   authenticatedActor:'reviewer@example.test',serverAt:'2026-12-03T02:00:00.000Z',permissions,current:{
+    caseId:'22222222-2222-4222-8222-222222222222',artifactId:'11111111-1111-4111-8111-111111111111',artifactVersion:3,artifactSha256:byteHash,
     preparationSelectionId:'33333333-3333-4333-8333-333333333333',preparationSelectionVersion:2,preparationSelectionHash:'b'.repeat(64),
     workspaceVersion:5,workspaceHash:'c'.repeat(64),evidenceReviewHash:'d'.repeat(64),optionScenarioReviewHash:'e'.repeat(64),
   }});
@@ -32,10 +33,13 @@ test('rejects stale bytes, absent authority bindings and approval reuse after re
   const returned=reviewDeliverableArtifact(artifact(),{action:'RETURN',reason:'revise',expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes);
   assert.equal(returned.status,'RETURNED');
   assert.throws(()=>reviewDeliverableArtifact(returned,{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},{...authority(),serverAt:'2026-12-03T03:00:00.000Z'},bytes),/not reviewable/);
-  const superseded=supersedeDeliverableArtifact(artifact(),{...authority(),serverAt:'2026-12-03T04:00:00.000Z'},'source changed');
+  const superseded=supersedeDeliverableArtifact(artifact(),{...authority(),serverAt:'2026-12-03T04:00:00.000Z'},'source changed',bytes);
   assert.equal(superseded.status,'SUPERSEDED');assert.equal(customerReleaseAllowed(superseded),false);
   const approved=reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},authority(),bytes);
-  assert.equal(supersedeDeliverableArtifact(approved,{...authority(),serverAt:'2026-12-03T04:00:00.000Z'},'new source version').status,'SUPERSEDED');
+  assert.throws(()=>reviewDeliverableArtifact(approved,{action:'RETURN',reason:'revise',expectedVersion:3,expectedArtifactSha256:byteHash},{...authority(),serverAt:'2026-12-03T03:00:00.000Z'},bytes),/not reviewable/);
+  assert.equal(supersedeDeliverableArtifact(approved,{...authority(),serverAt:'2026-12-03T04:00:00.000Z'},'new source version',bytes).status,'SUPERSEDED');
+  assert.throws(()=>supersedeDeliverableArtifact(approved,{...authority(),serverAt:'2026-12-03T00:00:00.000Z'},'stale clock',bytes),/server time/);
+  assert.throws(()=>supersedeDeliverableArtifact(approved,{...authority(),current:{...authority().current,caseId:'44444444-4444-4444-8444-444444444444'}},'wrong case',bytes),/target mismatch/);
 });
 
 test('rejects forged event order, status projection and client-like timestamps',()=>{
@@ -48,7 +52,8 @@ test('rejects forged event order, status projection and client-like timestamps',
 
 test('SQL event serialization preserves least-privilege runtime INSERT',()=>{
   const sql=readFileSync(join(process.cwd(),'prototypes/paid-assessment-work-tool/deliverable-review.sql'),'utf8');
-  assert.match(sql,/validate_assessment_deliverable_event\(\)\s*\nRETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public/);
-  assert.match(sql,/WHERE id=NEW\.artifact_id FOR UPDATE/);
+  assert.match(sql,/validate_assessment_deliverable_event\(\)\s*\nRETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog/);
+  assert.match(sql,/FROM public\.paid_assessment_deliverable_artifact_v1 WHERE id=NEW\.artifact_id FOR UPDATE/);
+  assert.match(sql,/REVOKE ALL ON FUNCTION public\.validate_assessment_deliverable_event\(\) FROM PUBLIC/);
   assert.match(sql,/-- No grants: R6 role\/ACL and customer release authority remain approval gates\./);
 });

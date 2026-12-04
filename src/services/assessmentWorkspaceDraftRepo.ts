@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import {contentHash} from '../domain/diagnosisReport';
-import {buildWorkspaceSnapshot,workspaceDraftSchema,workspaceResearchNoteSchema,workspaceWriteSchema,type WorkspaceSnapshot,type WorkspaceWrite,type WorkspaceRebindRecord} from '../domain/paidAssessmentWorkspaceDraft';
+import {buildWorkspaceSnapshot,workspaceDraftSchema,workspaceRebindRecordSchema,workspaceWriteSchema,type WorkspaceSnapshot,type WorkspaceWrite,type WorkspaceRebindRecord} from '../domain/paidAssessmentWorkspaceDraft';
 import {rebindWorkspaceDraft,workspaceRebindSchema,type WorkspaceRebindInput,type WorkspaceRebindIssue} from '../domain/paidAssessmentWorkspaceRebind';
 import {masterBodySchema,patternIdSchema,type AssessmentWorkMasterStore} from './assessmentWorkMasterRepo';
 import type {PaidAssessmentPreparationSelectionRepo,PreparationSelectionView,SavedPreparationSelection} from './paidAssessmentPreparationSelectionRepo';
@@ -21,17 +21,9 @@ export interface WorkspaceDraftStore{
     currentPreparationItems:Array<{id:string;topic:string;purpose:string;state:string}>}|null>;
   rebind?(caseId:string,actor:string,input:WorkspaceRebindInput):Promise<{saved:StoredWorkspaceDraft;issues:WorkspaceRebindIssue[];reviewCarryForward:false}>;
 }
-const rebindRecordSchema=z.object({
-  from:z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),workspaceVersion:z.number().int().positive(),snapshotHash:z.string().regex(/^[0-9a-f]{64}$/)}).strict(),
-  to:z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),preparationHash:z.string().regex(/^[0-9a-f]{64}$/)}).strict(),
-  actor:z.string().trim().min(1).max(200),recordedAt:z.string().datetime(),
-  mappings:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),disposition:z.enum(['SAME_TARGET','REMAP','KEEP_UNLINKED','EXCLUDE']),toPreparationItemId:z.string().min(1).max(200).nullable()}).strict()).max(100),
-  issues:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),code:z.enum(['EXCLUDED','UNLINKED','RECONFIRM_REQUIRED']),affected:z.array(z.string()).max(10)}).strict()).max(100),
-  detached:z.object({links:z.array(workspaceDraftSchema.shape.links.element).max(100),researchNotes:z.array(workspaceResearchNoteSchema).max(100),analysisReferences:z.array(z.object({optionId:z.string().min(1).max(100),preparationItemId:z.string().min(1).max(200)}).strict()).max(1000)}).strict(),
-}).strict();
 const snapshotSchema=z.object({draft:workspaceDraftSchema,patterns:z.array(masterBodySchema.extend({
   id:patternIdSchema,revision:z.number().int().positive().max(2147483647)}).strict()).max(100),
-  rebindHistory:z.array(rebindRecordSchema).max(100).optional()}).strict();
+  rebindHistory:z.array(workspaceRebindRecordSchema).max(100).optional()}).strict();
 type Row={source_case_id:string;handoff_id:string;selection_id:string;selection_version:number;version:number;draft_json:unknown;draft_hash:string};
 const columns='source_case_id,handoff_id,selection_id,selection_version,version,draft_json,draft_hash';
 function decodeRaw(row:Row):StoredWorkspaceDraft{
