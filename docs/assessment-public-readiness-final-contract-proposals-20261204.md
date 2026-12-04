@@ -94,3 +94,26 @@ Migrationは既存40件の次番号を統括が予約し、prototype SQLを一�
 6. Microsoft Office最終表示
 7. 固定コンテナimageの脆弱性Gate
 8. Feature Flag、deploy、traffic切替
+
+## 最終検証記録（2026-12-04）
+
+検証対象の実装Commitは `16a696d67ab55acac4b8385baf3fcb44d8c3a2c2`、固定ソースアーカイブSHA256は `91f8fd0fbe36186c7716fc5e8a1b58b0e10df769174b0eb84fcd5d89ae711048` である。
+
+- Node.js 24.18.0、TypeScript build: PASS
+- 統合スコープ回帰: 168/168 PASS
+- Assessment広域回帰: 317件、316 PASS、0 FAIL、1 SKIP。SKIPは外部AI資格情報を必要とする明示的opt-inである。
+- 非browser/PostgreSQL全体回帰: 644件、636 PASS、4 FAIL、4 SKIP。4 FAILは基準Commitでも同一再現した既存問題、4 SKIPは上記Phase Fに記載した正式なopt-inであり、今回変更による新規回帰は0件である。
+- 実PostgreSQL 16.16＋実Chromium: 従来PC/モバイル2/2 PASS、新規rebind PC/モバイル1/1 PASS
+- R6 Runtime role: SELECT/INSERT PASS、UPDATE/DELETE/TRUNCATE拒否PASS、不正な成果物イベント遷移拒否PASS、環境回収PASS
+- モデルケース: 9 ACT Options、3 scenarios、DOCX/PPTX 4ファイル生成・OOXML整合性・日本語フォント検査PASS。PowerPointには全3シナリオの複数年ロードマップを保持する。
+- Microsoft Office目視: Word/PowerPointは端末に存在するが、自動検証セッションでWordの画面取得・アクティブ化が成立しなかったため未実施。公開前Gateとして残す。
+- npm audit: 0 vulnerabilities。ただし固定コンテナイメージのOS package scannerが検証環境に存在しないため、Security Gateは解除しない。
+- `git diff --check`: PASS
+
+証跡SHA256:
+
+- 統合受入アーカイブ: `49ac9722393f91e636a229686b68ddf843910390bfb84cb72451f1adca11360c`
+- 新規rebind実環境ログ: `bfa5d0447dd4dafb18fb8d5bd1cf7c0721ddab64fe9b019429852727dfcc0d3e`
+- R6 Runtime roleログ: `56a8ef81cf438753ed1da223eda6811671867dc77d1a895ed8108c7e92fe1a7d`
+
+実装で確定したのは、再接続のappend-only履歴、成果物の不変レコードとappend-only審査イベント、サーバー由来actor/time、実byte列と生成元hashの再検証、全シナリオのロードマップ表示、Runtime roleの最小ACL候補である。FACTACT正式接続、RLS案件割当方式、Migration番号、保管・顧客提出契約、Microsoft Office目視、コンテナOS脆弱性Gateは未承認または未検証のためfail-closedのままとする。
