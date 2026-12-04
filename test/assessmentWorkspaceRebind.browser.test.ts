@@ -42,7 +42,8 @@ run('real PostgreSQL and desktop/mobile browser preserve stale draft, detached n
     const browser=await chromium.launch({headless:true});
     try{
       for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
-        await pool.query('DELETE FROM paid_assessment_workspace_draft_v1');
+        // Disposable test reset by migration owner; runtime TRUNCATE remains forbidden.
+        await pool.query('TRUNCATE paid_assessment_workspace_draft_v1');
         await pool.query(`INSERT INTO paid_assessment_workspace_draft_v1(id,source_case_id,handoff_id,selection_id,selection_version,version,draft_json,draft_hash,created_by_user_id)
           VALUES(gen_random_uuid(),$1,$2,$3,1,4,$4,$5,'old-user')`,[caseId,current.saved!.handoffId,oldSelection,JSON.stringify(oldSnapshot),contentHash(oldSnapshot)]);
         const page=await browser.newPage({viewport});page.on('dialog',dialog=>dialog.accept());await page.goto(url);
