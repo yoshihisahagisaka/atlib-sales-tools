@@ -48,7 +48,7 @@ run('real PostgreSQL and desktop/mobile browser preserve stale draft, detached n
           VALUES(gen_random_uuid(),$1,$2,$3,1,4,$4,$5,'old-user')`,[caseId,current.saved!.handoffId,oldSelection,JSON.stringify(oldSnapshot),contentHash(oldSnapshot)]);
         const page=await browser.newPage({viewport});page.on('dialog',dialog=>dialog.accept());await page.goto(url);
         await page.getByRole('heading',{name:'準備情報更新後の下書き再接続'}).waitFor();
-        await page.getByLabel('old-note の対応').selectOption('KEEP_UNLINKED:');
+        assert.equal(await page.getByLabel('old-note の対応').inputValue(),'KEEP_UNLINKED:');
         await page.getByRole('button',{name:'対応内容を確認'}).click();
         await page.locator('#rebind-history').waitFor();
         await assert.doesNotReject(page.locator('#rebind-history').getByText('旧版の調査メモ').waitFor());

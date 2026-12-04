@@ -5,7 +5,7 @@ import {reviewPaidAssessmentRootCauses,type RootCauseHypothesis} from './paidAss
 import {reviewPaidAssessmentActOptions,type ActOptionCandidate} from './paidAssessmentActOptionReview';
 import {reviewPaidAssessmentScenarios,type ManagementScenarioCandidate} from './paidAssessmentScenarioComparison';
 import {buildAnnualBudgetPreview} from './paidAssessmentAnnualBudgetPreview';
-import {buildWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
+import {normalizeWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
 import {buildPaidAssessmentDeliverableProjection,type DeliverableProjectionInput} from './paidAssessmentDeliverableProjection';
 import type {ScenarioInvestmentComparisonInput,YenRange} from './paidAssessmentInvestmentComparison';
 import type {ScenarioPlanYearInput,ScenarioPlansInput} from './paidAssessmentScenarioPlan';
@@ -50,7 +50,7 @@ export function connectWorkspaceReview(snapshot:WorkspaceSnapshot,preparation:Pr
   if(input.caseId!==preparation.caseId||input.workspaceHash!==contentHash(snapshot))throw new TypeError('Workspace review source stale');
   nonblank(input.scope,'Investment scope');
   if(!['EXCLUDING_TAX','INCLUDING_TAX'].includes(input.taxBasis))throw new TypeError('Invalid tax basis');
-  const normalized=buildWorkspaceSnapshot(snapshot.draft,preparation,[],snapshot.patterns);
+  const normalized=normalizeWorkspaceSnapshot(snapshot,preparation);
   if(contentHash(normalized)!==input.workspaceHash)throw new TypeError('Workspace snapshot mismatch');
   const draft=normalized.draft;
   const byOption=keyed(draft.options,o=>o.id),byScenario=keyed(draft.scenarios??[],s=>s.id);

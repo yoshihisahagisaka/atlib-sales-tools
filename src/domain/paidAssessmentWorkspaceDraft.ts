@@ -60,6 +60,18 @@ export const workspaceWriteSchema=z.object({
 }).strict();
 export type WorkspaceDraft=z.infer<typeof workspaceDraftSchema>;
 export type WorkspaceWrite=z.infer<typeof workspaceWriteSchema>;
+const historyHash=z.string().regex(/^[0-9a-f]{64}$/);
+export const workspaceRebindRecordSchema=z.object({
+  from:z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),workspaceVersion:z.number().int().positive(),snapshotHash:historyHash}).strict(),
+  to:z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),preparationHash:historyHash}).strict(),
+  actor:z.string().trim().min(1).max(200),recordedAt:z.string().datetime(),
+  mappings:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),
+    disposition:z.enum(['SAME_TARGET','REMAP','KEEP_UNLINKED','EXCLUDE']),toPreparationItemId:z.string().min(1).max(200).nullable()}).strict()).max(100),
+  issues:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),code:z.enum(['EXCLUDED','UNLINKED','RECONFIRM_REQUIRED']),
+    affected:z.array(z.enum(['THEME_LINK','RESEARCH_NOTE','OPTION_ANALYSIS'])).max(3)}).strict()).max(100),
+  detached:z.object({links:workspaceDraftSchema.shape.links,researchNotes:z.array(workspaceResearchNoteSchema).max(100),
+    analysisReferences:z.array(z.object({optionId:id,preparationItemId:z.string().min(1).max(200)}).strict()).max(100)}).strict(),
+}).strict();
 export interface WorkspaceRebindRecord {
   from:{selectionId:string;selectionVersion:number;workspaceVersion:number;snapshotHash:string};
   to:{selectionId:string;selectionVersion:number;preparationHash:string};
@@ -123,4 +135,14 @@ export function buildWorkspaceSnapshot(input:WorkspaceDraft,preparation:Preparat
     found.set(JSON.stringify([ref.id,ref.revision]),structuredClone(pattern));
   }
   return {draft,patterns:[...found.values()]};
+}
+
+/** Rebuilds the review/output source without dropping server-persisted rebind
+ * history. The history remains part of the exact content hash, but is never
+ * copied into customer-facing statements by this function. */
+export function normalizeWorkspaceSnapshot(snapshot:WorkspaceSnapshot,preparation:PreparationOutput):WorkspaceSnapshot{
+  const normalized=buildWorkspaceSnapshot(snapshot.draft,preparation,[],snapshot.patterns);
+  if(snapshot.rebindHistory===undefined)return normalized;
+  const history=z.array(workspaceRebindRecordSchema).max(100).parse(structuredClone(snapshot.rebindHistory));
+  return {...normalized,rebindHistory:history};
 }

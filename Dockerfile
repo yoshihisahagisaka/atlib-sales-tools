@@ -1,4 +1,4 @@
-﻿FROM node:20-bookworm-slim AS build
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -14,13 +14,13 @@ RUN npm run build \
     && cp -R src/wsc/vendor/tools/wsc-phase2b dist/wsc/vendor/tools/ \
     && cp -R src/wsc/vendor/tools/wsc-phase2c dist/wsc/vendor/tools/
 
-FROM node:20-bookworm-slim AS production-deps
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS production-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # Dedicated deploy job/CI step; never run migrations at service startup.
-FROM node:20-bookworm-slim AS migration
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS migration
 WORKDIR /app
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
@@ -31,7 +31,7 @@ COPY migrations/*.sql ./migrations/
 USER node
 CMD ["node", "dist/db/migrateCli.js"]
 
-FROM node:20-bookworm-slim AS runtime
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS runtime
 WORKDIR /app
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
@@ -46,16 +46,7 @@ RUN mkdir -p /ms-playwright \
     && fc-cache -f \
     && chmod -R a+rX /ms-playwright
 RUN apt-get update \
-    && apt-get install -y \
-       --no-install-recommends \
-       --only-upgrade \
-       dpkg=1.21.23 \
-       perl-base=5.36.0-7+deb12u4 \
-       libc6:amd64=2.36-9+deb12u14 \
-       libc-bin=2.36-9+deb12u14 \
-       libcap2:amd64=1:2.66-4+deb12u3+b1 \
-       libgnutls30:amd64=3.7.9-2+deb12u7 \
-       libpcre2-8-0:amd64=10.42-1+deb12u2 \
+    && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN rm -rf /usr/local/lib/node_modules/npm \
     && rm -f /usr/local/bin/npm \

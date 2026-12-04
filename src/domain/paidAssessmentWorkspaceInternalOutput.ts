@@ -1,4 +1,4 @@
-import {buildWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
+import {normalizeWorkspaceSnapshot,type WorkspaceSnapshot} from './paidAssessmentWorkspaceDraft';
 import {buildWorkspaceReviewPreparation} from './paidAssessmentWorkspaceReviewPreparation';
 import {buildAnnualBudgetPreview} from './paidAssessmentAnnualBudgetPreview';
 import {buildPaidAssessmentDeliverableProjection,type DeliverableProjectionInput,type DeliverableStatement,type DeliverableSectionDraft} from './paidAssessmentDeliverableProjection';
@@ -19,7 +19,7 @@ const taxLabel=(tax:string|null)=>tax==='EXCLUDING_TAX'?'税別':tax==='INCLUDIN
  */
 export function buildWorkspaceInternalOutput(snapshot:WorkspaceSnapshot,preparation:PreparationOutput,version:number,customerLabel:string){
   if(!Number.isSafeInteger(version)||version<1||!customerLabel.trim())throw new TypeError('Invalid output identity');
-  const normalized=buildWorkspaceSnapshot(snapshot.draft,preparation,[],snapshot.patterns);
+  const normalized=normalizeWorkspaceSnapshot(snapshot,preparation);
   const d=normalized.draft;
   const review=buildWorkspaceReviewPreparation(normalized,preparation);
   const statements:DeliverableStatement[]=[],sections:DeliverableSectionDraft[]=[],slides:ExecutiveSlideSelection[]=[];
