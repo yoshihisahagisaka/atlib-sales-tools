@@ -1,0 +1,70 @@
+{
+  "buildx.build.provenance": {
+    "builder": {
+      "id": ""
+    },
+    "buildType": "https://mobyproject.org/buildkit@v1",
+    "materials": [
+      {
+        "uri": "pkg:docker/docker/buildkit-syft-scanner@stable-1?platform=linux%2Famd64",
+        "digest": {
+          "sha256": "a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430"
+        }
+      },
+      {
+        "uri": "pkg:docker/node@24-trixie-slim?digest=sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4\u0026platform=linux%2Famd64",
+        "digest": {
+          "sha256": "4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4"
+        }
+      }
+    ],
+    "invocation": {
+      "configSource": {
+        "entryPoint": "Dockerfile"
+      },
+      "parameters": {
+        "frontend": "dockerfile.v0",
+        "args": {
+          "build-arg:SOURCE_REVISION": "874e5d75e7f526a027b8c2fb8e63a158ed4186bb",
+          "target": "runtime"
+        },
+        "locals": [
+          {
+            "name": "context"
+          },
+          {
+            "name": "dockerfile"
+          }
+        ],
+        "root": {
+          "configSource": {
+            "path": "Dockerfile"
+          },
+          "request": {
+            "args": {
+              "build-arg:SOURCE_REVISION": "874e5d75e7f526a027b8c2fb8e63a158ed4186bb",
+              "target": "runtime",
+              "vcs:localdir:context": ".",
+              "vcs:localdir:dockerfile": ".",
+              "vcs:revision": "874e5d75e7f526a027b8c2fb8e63a158ed4186bb",
+              "vcs:source": "https://github.com/yoshihisahagisaka/atlib-sales-tools.git"
+            }
+          }
+        },
+        "compatibilityVersion": 30
+      },
+      "environment": {
+        "dockerfileVersion": "1.29.0",
+        "platform": "linux/amd64"
+      }
+    }
+  },
+  "buildx.build.ref": "default/default/02d4zy3efcv2386ectz2csyes",
+  "containerimage.descriptor": {
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "digest": "sha256:a936bcd87908e965baf82026243c4ecf289db8a766ad1cd264b67cb179db838d",
+    "size": 857
+  },
+  "containerimage.digest": "sha256:a936bcd87908e965baf82026243c4ecf289db8a766ad1cd264b67cb179db838d",
+  "image.name": "docker.io/library/assessment-runtime:874e5d7"
+}

@@ -1,0 +1,2 @@
+NotoSansCJK-Regular.ttc: "Noto Sans CJK JP" "Regular"
+RUNTIME_NONROOT_FONT_PASS

@@ -1,0 +1,82 @@
+[
+    {
+        "Id": "sha256:4cf705fd932a1a9ca88422c15fe365b7f847c72add2cbb31b66371aeeee6f4af",
+        "RepoTags": [
+            "assessment-migration:874e5d7"
+        ],
+        "RepoDigests": [
+            "assessment-migration@sha256:4cf705fd932a1a9ca88422c15fe365b7f847c72add2cbb31b66371aeeee6f4af"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-12-05T04:44:55.393848147Z",
+        "Config": {
+            "User": "65532:65532",
+            "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+                "NODE_ENV=production"
+            ],
+            "Entrypoint": [
+                "/nodejs/bin/node"
+            ],
+            "Cmd": [
+                "dist/db/migrateCli.js"
+            ],
+            "WorkingDir": "/app",
+            "Labels": {
+                "org.opencontainers.image.revision": "874e5d75e7f526a027b8c2fb8e63a158ed4186bb"
+            },
+            "ArgsEscaped": true
+        },
+        "Architecture": "amd64",
+        "Os": "linux",
+        "Size": 355304835,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:a840dc2895e4fad2818f1924cbc18b764eedb5ef8e014ac085b9f70532578c48",
+                "sha256:621c35e751a51a9a9dc3e80aa0b7fe8be2a93402ea6ccd307d30852cd7776cda",
+                "sha256:b64fe4bb89ff075efc03878811052cbaf4f9dd891aed968e9ed6993fedf1f4a7",
+                "sha256:b5764396d8d3f88c6c91b8e97022f147ec721afcf85710d96775922e0df881af",
+                "sha256:275a30dd8ce958b21daa9ad962c6fbc09f98306ee2f486b65c9075dc257b1412",
+                "sha256:4d049f83d9cf21d1f5cc0e11deaf36df02790d0e60c1a3829538fb4b61685368",
+                "sha256:af5aa97ebe6ce1604747ec1e21af7136ded391bcabe4acef882e718a87c86bcc",
+                "sha256:6f1cdceb6a3146f0ccb986521156bef8a422cdbb0863396f7f751f575ba308f4",
+                "sha256:bd3cdfae1d3fdd83a2231d608969b38b82349777c2fff9a7c12d54f8ac5c9b38",
+                "sha256:4cde6b0bb6f50a5f255eef7b2a42162c661cf776b803225dcac9a659e396bb6b",
+                "sha256:ad51d0769d16ba578106a177987dfe3d2e02c1668c852b795b2f6b024068242a",
+                "sha256:f0e42608573850bddc6e1dcabb8a6ea34676a336964b3dbf006a4451f448be9f",
+                "sha256:0762a1f6557d1e88a761ab05aa7f65a10dc0e559913ea13befb873d907e1a396",
+                "sha256:eb7b5a19da3099c4f80908ddbf7078de1af8539077af1101c19e1eb587795ca4",
+                "sha256:8fecad3c026d3540cea5ccf82374c4d9cd94a4c2d275f0faf9e7515f34a8b666",
+                "sha256:64a4236ce5c6e24ef4f2f81303dd695ba7e0e0906e27a9c52e99bebe4745abe4",
+                "sha256:2e7e048c8b43ab2a1f69ee041025502f890b3faaee2053015a3c3e7256d9ec25",
+                "sha256:1f5d28bd51650f429293f7730ede274b81dc0744aa918bc887133c4ad610258c",
+                "sha256:6e18ad80f3d64a8cbbcd1ff2e8a0d5ce7282cf664e816b86183a59d30a618e8a",
+                "sha256:c16b2ec4b1493bad1b1de23d659c899e60abb166bda756d02792f0a03ba54a43",
+                "sha256:7db505d90756626f425c6c5468eca565c82f589b144ecaa4f411ad9bbf79e614",
+                "sha256:f29ad80e1401e0516f9b969f0ec179d9d418c58bf001f6828ea1ca3a24055240",
+                "sha256:d4d50b0d4c333fd32b785b1ebbf3a2857aa3dff46d47f6ba29b91a5aa5c653ca",
+                "sha256:79e66985a86a6d39375fb3e8cd21dc318f0067dee3da315c1f2c03025cc28f85",
+                "sha256:f84b351eba34c78dcc63a1ef8d40e1542db9a7a34f7b10613a48a03ad9215f0e",
+                "sha256:b8094417acd735261cf5f54603e798e1b374b2dc0c29547f88e8454a8bc73d6f"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-12-05T04:45:16.367562298Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:4cf705fd932a1a9ca88422c15fe365b7f847c72add2cbb31b66371aeeee6f4af",
+            "size": 857
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "k76aq4p4diizm2caobhmxa4vq",
+                    "CreatedAt": "2026-12-05T04:45:18.99130647Z"
+                }
+            ]
+        }
+    }
+]
