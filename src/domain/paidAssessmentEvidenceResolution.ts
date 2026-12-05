@@ -48,7 +48,8 @@ export function validateAssessmentResolution(request:AssessmentResolutionRequest
   return result;
 }
 /** Existing generic CORE_VERIFIED_REFERENCE cannot distinguish Core object
- * kinds. This first compatibility path accepts only explicit FACT references.
+ * kinds. The trusted server must provide an explicit type-preserving binding
+ * for each legacy reference. Never infer FACT from the legacy source kind.
  * Never reinterpret UNKNOWN/EVIDENCE/OBSERVATION as verified facts.
  * Codex must reconcile actual Core fact projection/typed IDs and extend with
  * type-preserving adapters, not synthesize new Core objects.
@@ -56,17 +57,26 @@ export function validateAssessmentResolution(request:AssessmentResolutionRequest
 export async function buildAuthorizedAssessmentPresentation(
   snapshot:WorkspaceSnapshot,preparation:PreparationOutput,version:number,input:WorkspaceReviewInput,
   editorial:{summary:string;decisionQuestions:readonly string[]},
-  scope:AssessmentResolvedScope,resolver:AssessmentEvidenceResolver){
+  scope:AssessmentResolvedScope,resolver:AssessmentEvidenceResolver,typedBindings:readonly AssessmentTypedReference[]){
+  // Freeze the caller's authored inputs across the network await.
+  snapshot=structuredClone(snapshot);preparation=structuredClone(preparation);input=structuredClone(input);editorial=structuredClone(editorial);
   const trustedScope=scopeSchema.parse(scope);
+  const bindings=new Map<string,AssessmentTypedReference>();
+  for(const ref of z.array(refSchema).min(1).max(300).parse(typedBindings)){
+    const k=JSON.stringify([ref.id,ref.version,ref.hash]);
+    if(bindings.has(k))stop('FACTACT_REFERENCE_TYPE_AMBIGUOUS');
+    bindings.set(k,ref);
+  }
   if(trustedScope.caseId!==preparation.caseId||trustedScope.caseId!==input.caseId||input.workspaceHash!==contentHash(snapshot))stop('FACTACT_REVIEW_SOURCE_MISMATCH');
   const refs=new Map<string,AssessmentTypedReference>();
   const exactFacts:Array<{reference:AssessmentTypedReference;statement:string}>=[];
   function collect(s:PreparationSourceRef,statement?:string){
     if(s.kind!=='CORE_VERIFIED_REFERENCE')return;
     if(!s.hash)stop('FACTACT_REFERENCE_HASH_REQUIRED');
-    const ref=refSchema.parse({kind:'FACT',id:s.id,version:s.version,hash:s.hash});
+    const ref=bindings.get(JSON.stringify([s.id,s.version,s.hash]));
+    if(!ref)stop('FACTACT_EXPLICIT_TYPED_BINDING_REQUIRED');
     refs.set(key(ref),ref);
-    if(statement!==undefined)exactFacts.push({reference:ref,statement});
+    if(statement!==undefined){if(ref.kind!=='FACT')stop('FACTACT_FACT_TYPE_REQUIRED');exactFacts.push({reference:ref,statement});}
   }
   collect(preparation.future.source);
   for(const item of [...preparation.confirmed,...preparation.toConfirm,...preparation.unknownWithoutAction])collect(item.source);
@@ -83,6 +93,7 @@ export async function buildAuthorizedAssessmentPresentation(
   }
   for(const evaluation of input.report.futureComparison.evaluations)for(const source of evaluation.sourceRefs)collect(source);
   if(!refs.size)stop('FACTACT_RESOLUTION_REQUIRED');
+  if(refs.size!==bindings.size)stop('FACTACT_UNUSED_TYPED_BINDING');
   const request=requestSchema.parse({requestId:randomUUID(),scope:trustedScope,purpose:'REVIEW',references:[...refs.values()]});
   let raw:unknown;
   try{raw=await resolver.resolve(structuredClone(request));}catch{return stop('FACTACT_RESOLVER_UNAVAILABLE');}
