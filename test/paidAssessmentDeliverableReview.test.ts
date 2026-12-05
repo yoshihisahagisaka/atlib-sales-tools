@@ -57,3 +57,8 @@ test('SQL event serialization preserves least-privilege runtime INSERT',()=>{
   assert.match(sql,/REVOKE ALL ON FUNCTION public\.validate_assessment_deliverable_event\(\) FROM PUBLIC/);
   assert.match(sql,/-- No grants: R6 role\/ACL and customer release authority remain approval gates\./);
 });
+
+test('author and internal approver are separated even if a permission is presented',()=>{
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},
+    {...authority(),authenticatedActor:'Consultant@example.test'},bytes),/author cannot approve/);
+});

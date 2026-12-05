@@ -73,6 +73,8 @@ export function reviewDeliverableArtifact(input:DeliverableArtifact,action:Deliv
   if(artifact.status==='SUPERSEDED')throw new TypeError('Superseded deliverable cannot be reviewed');
   const permission=command.action==='RETURN'?'DELIVERABLE_RETURN':'DELIVERABLE_APPROVE_INTERNAL';
   if(!authority.permissions.includes(permission))throw new TypeError('Deliverable review permission denied');
+  if(command.action==='APPROVE_INTERNAL'&&authority.authenticatedActor.trim().toLowerCase()===artifact.generatedBy.trim().toLowerCase())
+    throw new TypeError('Deliverable author cannot approve own artifact');
   if(command.action==='RETURN'&&!command.reason)throw new TypeError('Return reason required');
   if(artifact.status!=='INTERNAL_REVIEW')throw new TypeError('Deliverable is not reviewable');
   verifyNextEventTime(artifact,authority.serverAt);
