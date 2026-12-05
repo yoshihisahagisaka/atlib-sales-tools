@@ -54,7 +54,7 @@ export type AssessmentApprovalResolutionInput=z.infer<typeof approvalInputSchema
  * The resolver must authenticate the service principal and re-evaluate the
  * current Core scope. The prior review hash is an audit binding only and is
  * intentionally not sent as authority. */
-export async function resolveAssessmentApproval(input:AssessmentApprovalResolutionInput,resolver:AssessmentEvidenceResolver,now:Date=new Date()){
+export async function resolveAssessmentApproval(input:AssessmentApprovalResolutionInput,resolver:AssessmentEvidenceResolver,clock:()=>Date=()=>new Date()){
   const frozen=approvalInputSchema.parse(structuredClone(input));
   const refs=new Map(frozen.references.map(ref=>[key(ref),ref]));
   if(refs.size!==frozen.references.length)stop('FACTACT_RESOLUTION_REFERENCE_MISMATCH');
@@ -65,7 +65,8 @@ export async function resolveAssessmentApproval(input:AssessmentApprovalResoluti
   }
   const request=requestSchema.parse({requestId:randomUUID(),scope:frozen.scope,purpose:'APPROVAL',references:frozen.references});
   let raw:unknown;try{raw=await resolver.resolve(structuredClone(request));}catch{return stop('FACTACT_RESOLVER_UNAVAILABLE');}
-  const resolution=validateAssessmentResolution(request,raw,now);
+  // Sample time after network await: a receipt may expire during transport.
+  const resolution=validateAssessmentResolution(request,raw,clock());
   for(const item of resolution.references){
     const statement=claims.get(key(item.reference));
     if(statement!==undefined&&item.statement!==statement)stop('FACTACT_FACT_TEXT_MISMATCH');

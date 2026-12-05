@@ -54,7 +54,14 @@ test('approval obtains a fresh purpose-specific decision and rejects changed FAC
   const resolver={resolve:async(sent:AssessmentResolutionRequest)=>({...response,requestId:sent.requestId,purpose:'APPROVAL',scope:sent.scope,references:[{...response.references[0],reference:sent.references[0]}]})};
   const input={scope:request.scope,reviewResolutionHash:'f'.repeat(64),references:request.references,
     factClaims:[{reference:request.references[0]!,statement:response.references[0]!.statement}]};
-  const approved=await resolveAssessmentApproval(input,resolver,clock);
+  const approved=await resolveAssessmentApproval(input,resolver,()=>clock);
   assert.equal(approved.reviewResolutionHash,'f'.repeat(64));assert.equal(approved.approvalReceipt.decisionId,'synthetic-decision');
-  await assert.rejects(resolveAssessmentApproval({...input,factClaims:[{reference:request.references[0]!,statement:'changed'}]},resolver,clock),/FACT_TEXT_MISMATCH/);
+  await assert.rejects(resolveAssessmentApproval({...input,factClaims:[{reference:request.references[0]!,statement:'changed'}]},resolver,()=>clock),/FACT_TEXT_MISMATCH/);
+});
+
+test('approval validates receipt expiry at response time, not request start',async()=>{
+  let now=clock;
+  const resolver={resolve:async(sent:AssessmentResolutionRequest)=>{now=new Date('2026-12-05T01:04:00Z');return {...response,requestId:sent.requestId,purpose:'APPROVAL',scope:sent.scope};}};
+  await assert.rejects(resolveAssessmentApproval({scope:request.scope,reviewResolutionHash:'f'.repeat(64),references:request.references,
+    factClaims:[{reference:request.references[0]!,statement:response.references[0]!.statement}]},resolver,()=>now),/FACTACT_RESOLUTION_EXPIRED/);
 });

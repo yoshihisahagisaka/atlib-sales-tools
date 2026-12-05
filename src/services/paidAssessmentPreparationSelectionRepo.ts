@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {assertAssessmentCaseAccess,type AssessmentCaseAccess} from './assessmentCaseAccess';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod/v3';
 import { contentHash } from '../domain/diagnosisReport';
@@ -209,19 +210,34 @@ export class PaidAssessmentPreparationSelectionRepo {
     const client=await this.pool.connect();
     try{
       await client.query('BEGIN');
-      const lock=await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
-      if(!lock.rows[0])throw new PaidAssessmentPreparationSelectionError(404,'CASE_NOT_FOUND');
-      const context=await this.current(client,caseId,actorEmail);
-      const result=await client.query<SelectionRow>(
-        `SELECT ${columns} FROM paid_assessment_preparation_selection_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[context.handoff.id]);
-      const row=result.rows[0];
-      const saved=row?decodeRow(row,context.handoff):null;
-      const view=saved?toView(saved,compute(context.handoff,context.report,saved.selection),context.report):{saved:null,preparation:null,agenda:null};
+      const view=await this.readLockedLatest(client,caseId,actorEmail);
       const value=await run(client,view);
       await client.query('COMMIT');
       return value;
     }catch(error){await client.query('ROLLBACK').catch(()=>undefined);throw error;}
     finally{client.release();}
+  }
+
+  private async readLockedLatest(client:PoolClient,caseId:string,actor:string):Promise<PreparationSelectionView>{
+    const lock=await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
+    if(!lock.rows[0])throw new PaidAssessmentPreparationSelectionError(404,'CASE_NOT_FOUND');
+    const context=await this.current(client,caseId,actor);
+    const result=await client.query<SelectionRow>(
+      `SELECT ${columns} FROM paid_assessment_preparation_selection_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[context.handoff.id]);
+    const row=result.rows[0];
+    const saved=row?decodeRow(row,context.handoff):null;
+    const view=saved?toView(saved,compute(context.handoff,context.report,saved.selection),context.report):{saved:null,preparation:null,agenda:null};
+    return view;
+  }
+
+  /** Existing read model, on the live authorized transaction only. Not a route;
+   * real shared-table ACL/lock compatibility and Core contract remain gates. */
+  async readAuthorizedLatest(client:PoolClient,access:AssessmentCaseAccess):Promise<PreparationSelectionView>{
+    const operation=access.permission;
+    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE')
+      throw new PaidAssessmentPreparationSelectionError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    assertAssessmentCaseAccess(client,access,operation);
+    return this.readLockedLatest(client,access.case_id,access.principal_id);
   }
 
   async save(caseId: string, actorEmail: string, selection: DesignV2PreparationSelection):
