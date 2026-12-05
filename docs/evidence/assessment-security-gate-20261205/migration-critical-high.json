@@ -1,0 +1,28 @@
+{
+  "image": "migration",
+  "counts": {
+    "HIGH": 2
+  },
+  "items": [
+    {
+      "target": "assessment-migration:874e5d7 (debian 13.8)",
+      "class": "os-pkgs",
+      "cve": "CVE-2026-107494",
+      "package": "libssl3t64",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": "3.5.10-1~deb13u1",
+      "severity": "HIGH",
+      "title": "openssl: OpenSSL: Denial of Service via unbounded QUIC frame queueing"
+    },
+    {
+      "target": "assessment-migration:874e5d7 (debian 13.8)",
+      "class": "os-pkgs",
+      "cve": "CVE-2026-124709",
+      "package": "libssl3t64",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": "3.5.10-1~deb13u1",
+      "severity": "HIGH",
+      "title": "openssl: openssl: Denial of Service via memory leak in QUIC stream handling"
+    }
+  ]
+}
