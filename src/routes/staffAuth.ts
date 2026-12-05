@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { Router } from 'express';
 import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
 import type { Config } from '../config';
-import type { StaffAuthService } from '../services/staffAuthService';
+import type { StaffAuthService,StaffVerifiedIdentity } from '../services/staffAuthService';
 import { clearStaffSessionCookie, setStaffSessionCookie } from '../middleware/staffAuth';
 
 const STATE_COOKIE_NAME = 'staff_oauth_state';
@@ -105,12 +105,17 @@ export function createStaffAuthRouter(
 
     let email: string | undefined;
     let hostedDomain: string | undefined;
+    let identity:StaffVerifiedIdentity|undefined;
     try {
       const ticket = await oauth2Client.verifyIdToken({ idToken, audience: googleClientId });
       const payload = ticket.getPayload();
       if (payload?.email && payload.email_verified) {
         email = payload.email;
         hostedDomain = payload.hd;
+        // Use only the issuer/subject of the ID token already verified by the
+        // Google OAuth client. No email-domain inference or JIT enrollment.
+        if((payload.iss==='accounts.google.com'||payload.iss==='https://accounts.google.com')&&typeof payload.sub==='string'&&payload.sub.trim()&&payload.sub.length<=255)
+          identity={issuer:'https://accounts.google.com',subject:payload.sub};
       }
     } catch (err) {
       // eslint-disable-next-line no-console
@@ -125,7 +130,7 @@ export function createStaffAuthRouter(
       return;
     }
 
-    const sessionToken = staffAuthService.issueSessionToken({ email });
+    const sessionToken = staffAuthService.issueSessionToken({ email,...(identity?{identity}:{}) });
     setStaffSessionCookie(res, sessionToken, isProduction);
     res.redirect(statePayload.returnTo || DEFAULT_RETURN_TO);
   });

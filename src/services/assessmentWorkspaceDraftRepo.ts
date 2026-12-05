@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {assertAssessmentCaseAccess,type AssessmentCaseAccess} from './assessmentCaseAccess';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import {contentHash} from '../domain/diagnosisReport';
@@ -55,6 +56,27 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
   private async prior(client:PoolClient,saved:SavedPreparationSelection){
     const result=await client.query<Row>(`SELECT ${columns} FROM paid_assessment_workspace_draft_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[saved.handoffId]);
     return result.rows[0]?decode(result.rows[0],saved):null;
+  }
+  /** Formal server candidate: source selection and workspace are loaded on
+   * the same authorized client, after the existing case lock. Never route
+   * body identity or stored review status can supply authority. */
+  async readAuthorizedSnapshot(client:PoolClient,access:AssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,
+    expected:{selectionId:string;selectionVersion:number;workspaceVersion:number;workspaceHash:string}){
+    const operation=access.permission;
+    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE')
+      throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    assertAssessmentCaseAccess(client,access,operation);
+    const revision=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      workspaceVersion:z.number().int().positive(),workspaceHash:z.string().regex(/^[0-9a-f]{64}$/)}).strict().parse(expected);
+    const view=await preparation.readAuthorizedLatest(client,access);
+    const {saved}=prepared(view);
+    if(saved.sourceCaseId!==access.case_id||saved.id!==revision.selectionId||saved.version!==revision.selectionVersion)
+      throw new WorkspaceDraftError(409,'PREPARATION_STALE');
+    const workspace=await this.prior(client,saved);
+    if(!workspace||workspace.version!==revision.workspaceVersion||contentHash(workspace.snapshot)!==revision.workspaceHash)
+      throw new WorkspaceDraftError(409,'WORKSPACE_VERSION_CONFLICT');
+    return {view,workspace};
   }
   async latest(caseId:string,actor:string){
     return this.preparation.withLockedLatest(caseId,actor,async(client,view)=>{
