@@ -53,9 +53,12 @@ export class AssessmentArtifactReservationRepo{
     return {reservation,location};
   }
   private async load(idInput:string):Promise<AssessmentArtifactReservation>{
-    const id=uuid.parse(idInput),result=await this.client.query<ReservationRow>(`SELECT id,case_id,artifact_id,artifact_version,format,expected_sha256,
+    const id=uuid.parse(idInput);
+    // Same lock as the SQL event trigger; no runtime UPDATE on immutable rows.
+    await this.client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-reservation:' || $1::uuid::text, 0))",[id]);
+    const result=await this.client.query<ReservationRow>(`SELECT id,case_id,artifact_id,artifact_version,format,expected_sha256,
       expected_size_bytes,preparation_selection_hash,workspace_hash,reserved_by_principal_id,reserved_at
-      FROM public.paid_assessment_deliverable_reservation_v1 WHERE id=$1 AND case_id=$2 FOR UPDATE`,[id,this.access.case_id]);
+      FROM public.paid_assessment_deliverable_reservation_v1 WHERE id=$1 AND case_id=$2`,[id,this.access.case_id]);
     const row=result.rows[0];if(!row||result.rows.length!==1)stop('ASSESSMENT_RESERVATION_NOT_FOUND');
     return assessmentArtifactReservationSchema.parse({reservationId:row.id,target:{caseId:row.case_id,artifactId:row.artifact_id,version:row.artifact_version,format:row.format},
       expectedSha256:row.expected_sha256,expectedSizeBytes:row.expected_size_bytes,preparationSelectionHash:row.preparation_selection_hash,
@@ -63,7 +66,7 @@ export class AssessmentArtifactReservationRepo{
   }
   private async assertLatest(id:string,allowed:EventRow['action'][]){
     const result=await this.client.query<Pick<EventRow,'action'>>(`SELECT action FROM public.paid_assessment_deliverable_reservation_event_v1
-      WHERE reservation_id=$1 ORDER BY sequence DESC LIMIT 1 FOR UPDATE`,[id]);
+      WHERE reservation_id=$1 ORDER BY sequence DESC LIMIT 1`,[id]);
     if(result.rows.length!==1||!allowed.includes(result.rows[0]!.action))stop('ASSESSMENT_RESERVATION_STATE_CONFLICT');
   }
   private async append(id:string,action:EventRow['action'],location:AssessmentArtifactLocation|null){

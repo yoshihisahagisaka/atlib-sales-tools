@@ -65,7 +65,11 @@ test('mismatched reconciliation is rejected before storage IO and remains append
 test('candidate SQL keeps reservation history immutable and RLS operation-specific without granting a runtime role',()=>{
   const sql=readFileSync('prototypes/paid-assessment-work-tool/deliverable-storage.sql','utf8');
   assert.match(sql,/validate_assessment_deliverable_reservation_event/);
-  assert.match(sql,/FOR UPDATE/);
+  assert.match(sql,/pg_advisory_xact_lock/);
+  assert.match(sql,/Reservation location mismatch/);
+  assert.match(sql,/Reservation actor mismatch/);
+  assert.match(sql,/Reservation event time must be monotonic/);
+  assert.doesNotMatch(sql,/FOR UPDATE/);
   assert.match(sql,/ENABLE ROW LEVEL SECURITY/g);
   assert.match(sql,/FORCE ROW LEVEL SECURITY/g);
   assert.match(sql,/NULLIF\(current_setting\('atlib\.assessment_case',true\),' '\)|NULLIF\(current_setting\('atlib\.assessment_case',true\),''\)/);

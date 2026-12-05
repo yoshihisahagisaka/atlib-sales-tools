@@ -35,9 +35,10 @@ DECLARE prior_action TEXT; prior_sequence INTEGER; prior_created_at TIMESTAMPTZ;
 BEGIN
   -- Serialize event insertion for one immutable artifact. The application must
   -- insert artifact + GENERATED event, or one review event, in one transaction.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-artifact:' || NEW.artifact_id::TEXT, 0));
   SELECT evidence_review_hash,option_scenario_review_hash,created_by_user_id,created_at
     INTO evidence_hash,option_hash,generated_by,generated_at
-    FROM public.paid_assessment_deliverable_artifact_v1 WHERE id=NEW.artifact_id FOR UPDATE;
+    FROM public.paid_assessment_deliverable_artifact_v1 WHERE id=NEW.artifact_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Unknown deliverable artifact'; END IF;
   SELECT action,sequence,created_at INTO prior_action,prior_sequence,prior_created_at FROM public.paid_assessment_deliverable_review_event_v1
     WHERE artifact_id=NEW.artifact_id ORDER BY sequence DESC LIMIT 1;
