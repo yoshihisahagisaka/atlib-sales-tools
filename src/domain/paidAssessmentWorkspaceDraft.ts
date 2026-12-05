@@ -70,7 +70,7 @@ export const workspaceRebindRecordSchema=z.object({
   issues:z.array(z.object({fromPreparationItemId:z.string().min(1).max(200),code:z.enum(['EXCLUDED','UNLINKED','RECONFIRM_REQUIRED']),
     affected:z.array(z.enum(['THEME_LINK','RESEARCH_NOTE','OPTION_ANALYSIS'])).max(3)}).strict()).max(100),
   detached:z.object({links:workspaceDraftSchema.shape.links,researchNotes:z.array(workspaceResearchNoteSchema).max(100),
-    analysisReferences:z.array(z.object({optionId:id,preparationItemId:z.string().min(1).max(200)}).strict()).max(100)}).strict(),
+    analysisReferences:z.array(z.object({optionId:id,preparationItemId:z.string().min(1).max(200)}).strict()).max(1000)}).strict(),
 }).strict();
 export interface WorkspaceRebindRecord {
   from:{selectionId:string;selectionVersion:number;workspaceVersion:number;snapshotHash:string};

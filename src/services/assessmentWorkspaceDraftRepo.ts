@@ -24,6 +24,11 @@ export interface WorkspaceDraftStore{
 const snapshotSchema=z.object({draft:workspaceDraftSchema,patterns:z.array(masterBodySchema.extend({
   id:patternIdSchema,revision:z.number().int().positive().max(2147483647)}).strict()).max(100),
   rebindHistory:z.array(workspaceRebindRecordSchema).max(100).optional()}).strict();
+function validateSnapshotForWrite(snapshot:WorkspaceSnapshot):WorkspaceSnapshot{
+  const parsed=snapshotSchema.safeParse(snapshot);
+  if(!parsed.success)throw new WorkspaceDraftError(400,'INVALID_WORKSPACE_SNAPSHOT');
+  return parsed.data;
+}
 type Row={source_case_id:string;handoff_id:string;selection_id:string;selection_version:number;version:number;draft_json:unknown;draft_hash:string};
 const columns='source_case_id,handoff_id,selection_id,selection_version,version,draft_json,draft_hash';
 function decodeRaw(row:Row):StoredWorkspaceDraft{
@@ -70,6 +75,7 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
       try{snapshot=buildWorkspaceSnapshot(value.draft,preparation,current,previous?.snapshot.patterns);}
       catch{throw new WorkspaceDraftError(400,'INVALID_WORKSPACE_REFERENCES');}
       if(previous?.snapshot.rebindHistory)snapshot={...snapshot,rebindHistory:structuredClone(previous.snapshot.rebindHistory)};
+      snapshot=validateSnapshotForWrite(snapshot);
       const hash=contentHash(snapshot);
       if(previous&&contentHash(previous.snapshot)===hash)return previous;
       const result=await client.query<Row>(
@@ -140,6 +146,7 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
         issues:rebound.issues,detached,
       };
       snapshot={...snapshot,rebindHistory:[...(previous.snapshot.rebindHistory??[]),record]};
+      snapshot=validateSnapshotForWrite(snapshot);
       const next=previous.version+1,hash=contentHash(snapshot);
       const inserted=await client.query<Row>(
         `INSERT INTO paid_assessment_workspace_draft_v1(id,source_case_id,handoff_id,selection_id,selection_version,version,draft_json,draft_hash,created_by_user_id)
