@@ -13,7 +13,7 @@ export const assessmentArtifactReservationSchema=z.object({
 export type AssessmentArtifactReservation=z.infer<typeof assessmentArtifactReservationSchema>;
 type ReservationRow={id:string;case_id:string;artifact_id:string;artifact_version:number;format:AssessmentArtifactTarget['format'];expected_sha256:string;
   expected_size_bytes:number;preparation_selection_hash:string;workspace_hash:string;reserved_by_principal_id:string;reserved_at:Date|string};
-type EventRow={action:'RESERVED'|'UPLOAD_CONFIRMED'|'RECONCILIATION_REQUIRED'|'RECONCILED';bucket:string|null;object_key:string|null;
+type EventRow={action:'RESERVED'|'UPLOAD_CONFIRMED'|'RECONCILIATION_REQUIRED'|'FINALIZED';bucket:string|null;object_key:string|null;
   object_generation:string|null;size_bytes:number|null;artifact_sha256:string|null};
 function stop(code:string):never{throw new TypeError(code);}
 function iso(value:Date|string){const d=value instanceof Date?value:new Date(value);if(!Number.isFinite(d.getTime()))stop('ASSESSMENT_RESERVATION_TIME_INVALID');return d.toISOString();}
@@ -49,7 +49,7 @@ export class AssessmentArtifactReservationRepo{
     if(reservation.target.caseId!==this.access.case_id||location.key!==assessmentArtifactKey(reservation.target)||
       location.sha256!==reservation.expectedSha256||location.sizeBytes!==reservation.expectedSizeBytes)stop('ASSESSMENT_RECONCILIATION_MISMATCH');
     await this.store.read(reservation.target,location);
-    await this.append(reservation.reservationId,'RECONCILED',location);
+    await this.append(reservation.reservationId,'UPLOAD_CONFIRMED',location);
     return {reservation,location};
   }
   private async load(idInput:string):Promise<AssessmentArtifactReservation>{

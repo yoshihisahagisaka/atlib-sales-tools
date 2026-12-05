@@ -47,7 +47,7 @@ test('commits reservation before upload and reconciles only an exact pinned gene
     const result=await new AssessmentArtifactReservationRepo(client,access,h.store).reconcile(reservationId,location);
     assert.equal(result.location.generation,'123');
   });
-  assert.equal(h.reads,1);assert.equal(h.latestAction,'RECONCILED');
+  assert.equal(h.reads,1);assert.equal(h.latestAction,'UPLOAD_CONFIRMED');
   assert.equal(h.queries.some(sql=>sql.includes('INSERT INTO public.paid_assessment_deliverable_reservation_v1')),true);
 });
 

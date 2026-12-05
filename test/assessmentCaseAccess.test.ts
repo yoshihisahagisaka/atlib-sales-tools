@@ -44,7 +44,7 @@ test('operation capability is bound to actual transaction, permission and lifeti
     const repository=new AssessmentStoredArtifactRepo(c,a,store);
     const hash='a'.repeat(64);
     await assert.rejects(repository.latest(id,other),/OPERATION_ACCESS_DENIED/);
-    await assert.rejects(repository.insertGenerated({} as DeliverableArtifact,{} as never),/OPERATION_ACCESS_DENIED/);
+    await assert.rejects(repository.insertGenerated({} as DeliverableArtifact,{} as never,other),/OPERATION_ACCESS_DENIED/);
     await assert.rejects(repository.review(id,other,{action:'APPROVE_INTERNAL',reason:null,expectedVersion:1,expectedArtifactSha256:hash},{} as DeliverableReviewAuthority),/OPERATION_ACCESS_DENIED/);
     await assert.rejects(repository.review(id,other,{action:'RETURN',reason:'reason',expectedVersion:1,expectedArtifactSha256:hash},{} as DeliverableReviewAuthority),/OPERATION_ACCESS_DENIED/);
     await assert.rejects(repository.supersede(id,other,{} as DeliverableReviewAuthority,'reason'),/OPERATION_ACCESS_DENIED/);

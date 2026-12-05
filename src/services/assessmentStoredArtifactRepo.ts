@@ -59,22 +59,32 @@ export class AssessmentStoredArtifactRepo{
   /** Generation and source authorization must already have occurred on the
    * same locked case. The storage adapter must read back the exact generation.
    * Reserve/reconcile the object ID before calling store.create in the caller. */
-  async insertGenerated(input:DeliverableArtifact,locationInput:AssessmentArtifactLocation):Promise<StoredAssessmentArtifact>{
-    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_GENERATE');
+  async insertGenerated(input:DeliverableArtifact,locationInput:AssessmentArtifactLocation,reservationIdInput:string):Promise<StoredAssessmentArtifact>{
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_RECONCILE');
     const a=validateStoredDeliverableArtifact(input),l=artifactLocationSchema.parse(locationInput);
-    this.checkCase(a.caseId);
-    if(a.status!=='INTERNAL_REVIEW'||a.events.length!==1||a.generatedBy!==this.access.principal_id||
+    const reservationId=uuid.parse(reservationIdInput);this.checkCase(a.caseId);
+    const reserved=await this.client.query<{reserved_by_principal_id:string;action:string}>(`SELECT r.reserved_by_principal_id,e.action FROM public.paid_assessment_deliverable_reservation_v1 r
+      JOIN LATERAL(SELECT action FROM public.paid_assessment_deliverable_reservation_event_v1 WHERE reservation_id=r.id ORDER BY sequence DESC LIMIT 1)e ON true
+      WHERE r.id=$1 AND r.case_id=$2 AND r.artifact_id=$3 AND r.artifact_version=$4 AND r.format=$5 AND r.expected_sha256=$6 AND r.expected_size_bytes=$7
+        AND r.preparation_selection_hash=$8 AND r.workspace_hash=$9`,[reservationId,a.caseId,a.artifactId,a.version,a.format,a.artifactSha256,l.sizeBytes,a.preparationSelection.hash,a.workspace.hash]);
+    const reservation=reserved.rows[0];
+    if(!reservation||reserved.rows.length!==1||reservation.action!=='UPLOAD_CONFIRMED'||a.generatedBy!==reservation.reserved_by_principal_id||
+      a.status!=='INTERNAL_REVIEW'||a.events.length!==1||
       l.sha256!==a.artifactSha256||l.key!==assessmentArtifactKey(target(a)))stop('ASSESSMENT_GENERATED_ARTIFACT_INVALID');
     await this.store.read(target(a),l);
     await this.client.query(`INSERT INTO public.paid_assessment_deliverable_artifact_v1
       (id,source_case_id,version,preparation_selection_id,preparation_selection_version,preparation_selection_hash,
-      workspace_version,workspace_hash,evidence_review_hash,option_scenario_review_hash,format,artifact_sha256,created_by_user_id,created_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[a.artifactId,a.caseId,a.version,
+      workspace_version,workspace_hash,evidence_review_hash,option_scenario_review_hash,format,artifact_sha256,created_by_user_id,created_at,reservation_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,[a.artifactId,a.caseId,a.version,
       a.preparationSelection.id,a.preparationSelection.version,a.preparationSelection.hash,a.workspace.version,a.workspace.hash,
-      a.evidenceReviewHash,a.optionScenarioReviewHash,a.format,a.artifactSha256,a.generatedBy,a.generatedAt]);
+      a.evidenceReviewHash,a.optionScenarioReviewHash,a.format,a.artifactSha256,a.generatedBy,a.generatedAt,reservationId]);
     await this.client.query(`INSERT INTO public.paid_assessment_deliverable_storage_v1
-      (artifact_id,bucket,object_key,object_generation,size_bytes) VALUES($1,$2,$3,$4,$5)`,[a.artifactId,l.bucket,l.key,l.generation,l.sizeBytes]);
+      (artifact_id,reservation_id,bucket,object_key,object_generation,size_bytes) VALUES($1,$2,$3,$4,$5,$6)`,[a.artifactId,reservationId,l.bucket,l.key,l.generation,l.sizeBytes]);
     await this.append(a.artifactId,a.events[0]!);
+    await this.client.query(`INSERT INTO public.paid_assessment_deliverable_reservation_event_v1
+      (id,reservation_id,sequence,action,actor_principal_id,bucket,object_key,object_generation,size_bytes,artifact_sha256,created_at)
+      SELECT $1,$2,MAX(sequence)+1,'FINALIZED',$3,$4,$5,$6,$7,$8,$9 FROM public.paid_assessment_deliverable_reservation_event_v1 WHERE reservation_id=$2`,
+      [randomUUID(),reservationId,this.access.principal_id,l.bucket,l.key,l.generation,l.sizeBytes,l.sha256,new Date().toISOString()]);
     return {artifact:a,location:l};
   }
   private async append(id:string,event:DeliverableArtifact['events'][number]){
