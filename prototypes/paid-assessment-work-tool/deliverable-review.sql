@@ -52,6 +52,7 @@ BEGIN
     IF NEW.action='GENERATED' THEN RAISE EXCEPTION 'GENERATED may occur only once'; END IF;
     IF NEW.action='RETURNED' AND (NEW.reason IS NULL OR btrim(NEW.reason)='') THEN RAISE EXCEPTION 'Return reason required'; END IF;
     IF NEW.action='APPROVED_INTERNAL' AND (evidence_hash IS NULL OR option_hash IS NULL) THEN RAISE EXCEPTION 'Review hashes required'; END IF;
+    IF NEW.action='APPROVED_INTERNAL' AND lower(btrim(NEW.actor_user_id))=lower(btrim(generated_by)) THEN RAISE EXCEPTION 'Deliverable author cannot approve own artifact'; END IF;
   END IF;
   RETURN NEW;
 END $$;

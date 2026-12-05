@@ -1,0 +1,99 @@
+import {randomUUID} from 'node:crypto';
+import type {PoolClient} from 'pg';
+import {z} from 'zod/v3';
+import {validateStoredDeliverableArtifact,reviewDeliverableArtifact,supersedeDeliverableArtifact,
+  type DeliverableArtifact,type DeliverableReviewAction,type DeliverableReviewAuthority} from '../domain/paidAssessmentDeliverableReview';
+import {artifactLocationSchema,assessmentArtifactKey,type AssessmentArtifactLocation,type AssessmentArtifactStore,type AssessmentArtifactTarget} from './assessmentArtifactStorage';
+import type {AssessmentCaseAccess} from './assessmentCaseAccess';
+
+const uuid=z.string().uuid();
+function stop(code:string):never{throw new TypeError(code);}
+function timestamp(value:unknown):string{
+  const date=value instanceof Date?value:typeof value==='string'?new Date(value):null;
+  if(!date||!Number.isFinite(date.getTime()))return stop('ASSESSMENT_ARTIFACT_TIME_INVALID');
+  return date.toISOString();
+}
+type Row={id:string;source_case_id:string;version:number;format:DeliverableArtifact['format'];artifact_sha256:string;
+  preparation_selection_id:string;preparation_selection_version:number;preparation_selection_hash:string;
+  workspace_version:number;workspace_hash:string;evidence_review_hash:string|null;option_scenario_review_hash:string|null;
+  created_by_user_id:string;created_at:Date|string;bucket:string;object_key:string;object_generation:string;size_bytes:number};
+type EventRow={sequence:number;action:DeliverableArtifact['events'][number]['action'];actor_user_id:string;reason:string|null;created_at:Date|string};
+const target=(a:DeliverableArtifact):AssessmentArtifactTarget=>({caseId:a.caseId,artifactId:a.artifactId,version:a.version,format:a.format});
+const artifactColumns='a.id,a.source_case_id,a.version,a.format,a.artifact_sha256,a.preparation_selection_id,a.preparation_selection_version,a.preparation_selection_hash,a.workspace_version,a.workspace_hash,a.evidence_review_hash,a.option_scenario_review_hash,a.created_by_user_id,a.created_at,s.bucket,s.object_key,s.object_generation,s.size_bytes';
+const status={GENERATED:'INTERNAL_REVIEW',RETURNED:'RETURNED',APPROVED_INTERNAL:'INTERNALLY_APPROVED',SUPERSEDED:'SUPERSEDED'} as const;
+export interface StoredAssessmentArtifact{artifact:DeliverableArtifact;location:AssessmentArtifactLocation}
+/** Server-only repository; all methods use the caller's authorized transaction
+ * client. Never mount before R6 policies and explicit operation permissions.
+ * Storage and PostgreSQL are separate systems: only insert after confirmed
+ * pinned readback; ambiguous/failed commit must go to audited reconciliation.
+ * No deletion, overwrite, customer release or automatic retry.
+ */
+export class AssessmentStoredArtifactRepo{
+  constructor(private readonly client:PoolClient,private readonly access:AssessmentCaseAccess,private readonly store:AssessmentArtifactStore){}
+  private checkCase(caseId:string){
+    if(caseId!==this.access.case_id)stop('ASSESSMENT_ARTIFACT_CASE_MISMATCH');
+  }
+  async latest(caseId:string,artifactId:string):Promise<StoredAssessmentArtifact>{
+    this.checkCase(caseId);uuid.parse(artifactId);
+    const rows=await this.client.query<Row>(`SELECT ${artifactColumns}
+      FROM public.paid_assessment_deliverable_artifact_v1 a
+      JOIN public.paid_assessment_deliverable_storage_v1 s ON s.artifact_id=a.id
+      WHERE a.source_case_id=$1 AND a.id=$2`,[caseId,artifactId]);
+    const r=rows.rows[0];if(!r||rows.rows.length!==1)return stop('ASSESSMENT_ARTIFACT_NOT_FOUND');
+    const history=await this.client.query<EventRow>(`SELECT sequence,action,actor_user_id,reason,created_at
+      FROM public.paid_assessment_deliverable_review_event_v1 WHERE artifact_id=$1 ORDER BY sequence LIMIT 101`,[artifactId]);
+    const last=history.rows.at(-1);if(!last||history.rows.length>100)return stop('ASSESSMENT_ARTIFACT_HISTORY_INVALID');
+    const artifact=validateStoredDeliverableArtifact({artifactId:r.id,caseId:r.source_case_id,version:r.version,format:r.format,
+      artifactSha256:r.artifact_sha256,preparationSelection:{id:r.preparation_selection_id,version:r.preparation_selection_version,hash:r.preparation_selection_hash},
+      workspace:{version:r.workspace_version,hash:r.workspace_hash},evidenceReviewHash:r.evidence_review_hash,
+      optionScenarioReviewHash:r.option_scenario_review_hash,status:status[last.action],generatedBy:r.created_by_user_id,generatedAt:timestamp(r.created_at),
+      events:history.rows.map(e=>({sequence:e.sequence,action:e.action,actor:e.actor_user_id,reason:e.reason,at:timestamp(e.created_at)}))});
+    const location=artifactLocationSchema.parse({bucket:r.bucket,key:r.object_key,generation:r.object_generation,sizeBytes:r.size_bytes,sha256:r.artifact_sha256});
+    if(location.key!==assessmentArtifactKey(target(artifact)))stop('ASSESSMENT_ARTIFACT_STORAGE_MISMATCH');
+    return {artifact,location};
+  }
+  /** Generation and source authorization must already have occurred on the
+   * same locked case. The storage adapter must read back the exact generation.
+   * Reserve/reconcile the object ID before calling store.create in the caller. */
+  async insertGenerated(input:DeliverableArtifact,locationInput:AssessmentArtifactLocation):Promise<StoredAssessmentArtifact>{
+    const a=validateStoredDeliverableArtifact(input),l=artifactLocationSchema.parse(locationInput);
+    this.checkCase(a.caseId);
+    if(a.status!=='INTERNAL_REVIEW'||a.events.length!==1||a.generatedBy!==this.access.principal_id||
+      l.sha256!==a.artifactSha256||l.key!==assessmentArtifactKey(target(a)))stop('ASSESSMENT_GENERATED_ARTIFACT_INVALID');
+    await this.store.read(target(a),l);
+    await this.client.query(`INSERT INTO public.paid_assessment_deliverable_artifact_v1
+      (id,source_case_id,version,preparation_selection_id,preparation_selection_version,preparation_selection_hash,
+      workspace_version,workspace_hash,evidence_review_hash,option_scenario_review_hash,format,artifact_sha256,created_by_user_id,created_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[a.artifactId,a.caseId,a.version,
+      a.preparationSelection.id,a.preparationSelection.version,a.preparationSelection.hash,a.workspace.version,a.workspace.hash,
+      a.evidenceReviewHash,a.optionScenarioReviewHash,a.format,a.artifactSha256,a.generatedBy,a.generatedAt]);
+    await this.client.query(`INSERT INTO public.paid_assessment_deliverable_storage_v1
+      (artifact_id,bucket,object_key,object_generation,size_bytes) VALUES($1,$2,$3,$4,$5)`,[a.artifactId,l.bucket,l.key,l.generation,l.sizeBytes]);
+    await this.append(a.artifactId,a.events[0]!);
+    return {artifact:a,location:l};
+  }
+  private async append(id:string,event:DeliverableArtifact['events'][number]){
+    await this.client.query(`INSERT INTO public.paid_assessment_deliverable_review_event_v1
+      (id,artifact_id,sequence,action,actor_user_id,reason,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(),id,event.sequence,event.action,event.actor,event.reason,event.at]);
+  }
+  /** Re-resolve all current review sources/permissions server-side immediately
+   * before calling. The SQL sequence trigger rejects concurrent stale appends.
+   * The authority's principal must be the same local stable principal. */
+  async review(caseId:string,artifactId:string,action:DeliverableReviewAction,authority:DeliverableReviewAuthority):Promise<StoredAssessmentArtifact>{
+    if(authority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
+    const current=await this.latest(caseId,artifactId);
+    const bytes=await this.store.read(target(current.artifact),current.location);
+    const result=reviewDeliverableArtifact(current.artifact,action,authority,bytes);
+    await this.append(artifactId,result.events.at(-1)!);
+    return {artifact:result,location:current.location};
+  }
+  async supersede(caseId:string,artifactId:string,authority:DeliverableReviewAuthority,reason:string):Promise<StoredAssessmentArtifact>{
+    if(authority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
+    const current=await this.latest(caseId,artifactId);
+    const bytes=await this.store.read(target(current.artifact),current.location);
+    const result=supersedeDeliverableArtifact(current.artifact,authority,reason,bytes);
+    await this.append(artifactId,result.events.at(-1)!);
+    return {artifact:result,location:current.location};
+  }
+}

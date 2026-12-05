@@ -40,11 +40,14 @@ function stateFromEvents(artifact:DeliverableArtifact):DeliverableArtifact['stat
     if(event.action==='RETURNED'){
       if(state!=='INTERNAL_REVIEW'||!event.reason)throw new TypeError('Invalid return transition');state='RETURNED';
     }else if(event.action==='APPROVED_INTERNAL'){
-      if(state!=='INTERNAL_REVIEW')throw new TypeError('Invalid approval transition');state='INTERNALLY_APPROVED';
+      if(state!=='INTERNAL_REVIEW'||!artifact.evidenceReviewHash||!artifact.optionScenarioReviewHash||event.actor.trim().toLowerCase()===artifact.generatedBy.trim().toLowerCase())throw new TypeError('Invalid approval transition');state='INTERNALLY_APPROVED';
     }else state='SUPERSEDED';
   });
   if(state!==artifact.status)throw new TypeError('Deliverable status/event mismatch');
   return state;
+}
+export function validateStoredDeliverableArtifact(input:unknown):DeliverableArtifact{
+  const artifact=deliverableArtifactSchema.parse(input);stateFromEvents(artifact);return artifact;
 }
 function verifyArtifactBinding(artifact:DeliverableArtifact,authority:DeliverableReviewAuthority,bytes:Uint8Array){
   if(createHash('sha256').update(bytes).digest('hex')!==artifact.artifactSha256)throw new TypeError('Deliverable bytes mismatch');

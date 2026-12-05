@@ -32,7 +32,7 @@ RETURNS TABLE(case_id UUID,tenant_id UUID,organization_id UUID,service_id UUID,s
   mapping_revision INTEGER,principal_id UUID,factact_actor_id UUID)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE b public.paid_assessment_case_binding_v1%ROWTYPE;
-DECLARE a public.paid_assessment_case_assignment_v1%ROWTYPE;
+        a public.paid_assessment_case_assignment_v1%ROWTYPE;
 BEGIN
   SELECT * INTO b FROM public.paid_assessment_case_binding_v1 x WHERE x.case_id=p_case AND x.active FOR SHARE;
   IF NOT FOUND THEN RETURN; END IF;

@@ -57,7 +57,7 @@ export class GcsAssessmentArtifactStore implements AssessmentArtifactStore{
     try{token=await this.tokenReader();}catch{return stop('ARTIFACT_STORAGE_AUTH_UNAVAILABLE');}
     if(typeof token!=='string'||!token.trim())stop('ARTIFACT_STORAGE_AUTH_UNAVAILABLE');
     try{return await this.transport(url,{method,headers:{Authorization:'Bearer '+token,...(mime?{'Content-Type':mime}:{})},
-      ...(body?{body:Buffer.from(body)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});}
+      ...(body?{body:new Uint8Array(body)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});}
     catch{return stop(method==='POST'?'ARTIFACT_WRITE_OUTCOME_UNKNOWN_NO_RETRY':'ARTIFACT_STORAGE_READ_FAILED');}
   }
   private async bounded(response:Response,limit:number):Promise<Buffer>{
@@ -76,8 +76,8 @@ export class GcsAssessmentArtifactStore implements AssessmentArtifactStore{
     catch{return stop('ARTIFACT_STORAGE_METADATA_INVALID');}
   }
   async create(target:AssessmentArtifactTarget,bytes:Uint8Array):Promise<AssessmentArtifactLocation>{
-    const t=targetSchema.parse(target),key=assessmentArtifactKey(t),payload=Buffer.from(bytes),mime=types[t.format].mime;
-    validateBytes(payload,t.format);
+    const t=targetSchema.parse(target),key=assessmentArtifactKey(t),mime=types[t.format].mime;
+    validateBytes(bytes,t.format);const payload=Buffer.from(bytes);
     const url='https://storage.googleapis.com/upload/storage/v1/b/'+encodeURIComponent(this.bucket)+'/o?uploadType=media&ifGenerationMatch=0&name='+encodeURIComponent(key);
     const response=await this.request('POST',url,payload,mime);
     if(response.status===412)stop('ARTIFACT_ALREADY_EXISTS_RECONCILE_NO_RETRY');
