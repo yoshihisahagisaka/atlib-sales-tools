@@ -94,3 +94,57 @@ No approved bucket, Microsoft Office automation session, authenticated PC/mobile
 ## Prohibited actions not performed
 
 No numbered migration, shared/production database change, principal assignment, bucket/IAM change, feature flag, route enablement, registry push, merge, deployment, customer release or Security Gate override was performed.
+
+## Formal integration checkpoint update — 2026-12-05
+
+### Same-client source consistency
+
+- `PaidAssessmentPreparationSelectionRepo.withLockedLatest` now acquires the case lock before reading handoff, current eligibility, Design v2 report and preparation selection.
+- `PaidAssessmentSourceHandoffRepo` and `FreeDiagnosisDesignV2PersistenceRepo` expose explicit client-bound read variants that reuse their existing decoders and integrity/hash checks.
+- Workspace continues through the existing preparation callback on that same PostgreSQL client. No second source model or legacy authority bypass was added.
+- Formal routes remain unmounted; this change is a connection candidate, not production authorization.
+
+### Additional isolated PostgreSQL 16 acceptance
+
+The fixed PG16 image and restricted roles from the prior checkpoint were reused. In addition to the previous acceptance, the following passed:
+
+- `APPROVED_INTERNAL` by a distinct reviewer while reservation rows are intentionally invisible to that operation;
+- `SUPERSEDED` after internal approval;
+- a `FINALIZED` event with a different object generation is rejected even when SHA and size match;
+- an artifact with a mismatching preparation source hash is rejected by RLS;
+- `FINALIZED` is rejected until artifact, storage association and `GENERATED` event are complete;
+- rejected attempts roll back without advancing the append-only event sequence.
+
+### Fixed DOCX-to-PDF technical candidate
+
+- Added a non-production converter candidate based on official Debian 13 slim digest `sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0`.
+- The version-pinned candidate rebuilt successfully with local image ID `sha256:982d6d93accfe875cf61c2340bee1a2cefb9962b8a6440b360acb41df14d61c1`; this is not a published registry digest.
+- Direct packages are pinned: LibreOffice Writer `26.8.3.1`, `fonts-noto-cjk` `20240730`, fontconfig `2.15.0`, Poppler `25.03.0`.
+- The model-case DOCX SHA256 was `adb173e699cf0206f217fda029a491e2f2c86068274081d321389d3ae6ca09f0`; isolated conversion produced PDF SHA256 `02a45fd7b39ab3d521f81524d22a136abf311cfca8a9387936690cfdd940a023`.
+- Conversion ran as UID 65532 with no network, read-only root, dropped capabilities, no-new-privileges, bounded CPU/memory/PIDs and a fresh profile.
+- Result: 20 A4 pages, PDF 1.7, Noto Sans CJK JP Regular/Bold embedded with Unicode mapping. The rendered cover was visually inspected with no missing Japanese text or overlap.
+- Microsoft Office manual acceptance remains NOT RUN. The candidate is not approved for registry publication or production execution.
+- Trivy 0.76.2 found 1 Critical and 86 High vulnerabilities. Critical: `CVE-2026-6653` in `libxml2` with no fixed Debian package reported. Therefore this converter does not clear the Security Gate.
+
+### PC/mobile isolated acceptance
+
+- Reused fixed Japanese Playwright image ID `sha256:568bbd9b1157b896d29b23a452ef425e0543aa5dcd5859b59cd07725fdcabef1` and the fixed PG16 image.
+- Desktop 1440x1000 and mobile 390x844 exercised the real rebind page and API against disposable PostgreSQL.
+- Stale draft visibility, explicit unlinked disposition, detached note visibility, append-only rebind history and server actor recording passed: 1 test / 0 failures.
+- This is synthetic isolated acceptance only; formal production routes remain disabled.
+
+### FACTACT typed projection Fit/Gap
+
+Inspected Core candidate `d2ef290a4a186423fba85d5b7e06e7ff2ecec273` paths:
+
+- `apps/web/src/server/persistence/scoped-access-reader.ts`
+- `apps/web/src/server/persistence/registry-review-reader.ts`
+- `docs/adr/0002-identity-session-authority.md`
+- `docs/factact-scoped-support-authority-commit-lock-20261107.md`
+- `supabase/migrations/20261107000400_scoped_authority_commit_lock.sql`
+
+Fit: active actor, tenant, service, contract profile, organization recipient, effective scoped grant and transaction lock patterns exist. These can support scope resolution and final authority recheck.
+
+Gap: there is no approved independently authenticated Assessment service principal, no Assessment case-to-contract-profile/recipient mapping authority, and no purpose-specific typed FACT/UNKNOWN/Evidence/Observation projection or REVIEW/APPROVAL decision receipt. Existing REGISTRY or SUPPORT grants do not grant evidence read authority. Cross-system revocation between resolution and Assessment commit is not contracted.
+
+Required Core-side approval candidate remains minimal: authenticate a distinct service identity; accept bounded typed `kind/id/version/hash` references plus mapped tenant/service/contract/recipient and purpose; return current typed state, exact version/hash, permitted FACT statement, decision ID, expiry and audit correlation; fail closed on mismatch, revocation, missing mapping, timeout or connection failure. No endpoint, object, grant or credential was invented in Sales Tools. Evidence-backed formal review/approval and Evidence Book remain disabled until this contract is approved and implemented in Core.

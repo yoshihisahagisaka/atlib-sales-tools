@@ -142,10 +142,14 @@ export class PaidAssessmentPreparationSelectionRepo {
     this.reports = new FreeDiagnosisDesignV2PersistenceRepo(pool);
   }
 
-  private async current(caseId: string, actorEmail: string): Promise<CurrentContext> {
+  private async current(
+    client: Pick<Pool, 'query'> | PoolClient,
+    caseId: string,
+    actorEmail: string,
+  ): Promise<CurrentContext> {
     checkActor(caseId, actorEmail);
     let handoff: PaidAssessmentSourceHandoff | null;
-    try { handoff = await this.handoffs.latest(caseId, actorEmail); }
+    try { handoff = await this.handoffs.latestWithClient(client, caseId, actorEmail); }
     catch (error) {
       if (error instanceof PaidAssessmentSourceHandoffError) {
         throw new PaidAssessmentPreparationSelectionError(error.status, error.code);
@@ -153,13 +157,13 @@ export class PaidAssessmentPreparationSelectionRepo {
       throw error;
     }
     if (!handoff) {
-      const found = await this.pool.query('SELECT 1 FROM it_management_diagnosis_case_v2 WHERE id=$1', [caseId]);
+      const found = await client.query('SELECT 1 FROM it_management_diagnosis_case_v2 WHERE id=$1', [caseId]);
       throw new PaidAssessmentPreparationSelectionError(found.rowCount ? 409 : 404,
         found.rowCount ? 'HANDOFF_REQUIRED' : 'CASE_NOT_FOUND');
     }
-    await this.assertCurrent(this.pool, caseId, handoff);
+    await this.assertCurrent(client, caseId, handoff);
     let report: DesignV2StoredReportDraft;
-    try { report = await this.reports.getDesignV2ReportDraft(caseId, handoff.reportId); }
+    try { report = await this.reports.getDesignV2ReportDraftWithClient(client, caseId, handoff.reportId); }
     catch { throw new PaidAssessmentPreparationSelectionError(409, 'HANDOFF_STALE'); }
     if (report.status !== 'DELIVERED' || report.id !== handoff.reportId
       || report.version !== handoff.snapshot.eligibility.report.version
@@ -186,7 +190,7 @@ export class PaidAssessmentPreparationSelectionRepo {
   }
 
   async latest(caseId: string, actorEmail: string): Promise<PreparationSelectionView> {
-    const { handoff, report } = await this.current(caseId, actorEmail);
+    const { handoff, report } = await this.current(this.pool, caseId, actorEmail);
     const result = await this.pool.query<SelectionRow>(
       `SELECT ${columns} FROM paid_assessment_preparation_selection_v1
         WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`, [handoff.id],
@@ -201,16 +205,13 @@ export class PaidAssessmentPreparationSelectionRepo {
   // The callback uses this transaction's client, not another pool connection.
   async withLockedLatest<T>(caseId:string,actorEmail:string,
     run:(client:PoolClient,view:PreparationSelectionView)=>Promise<T>):Promise<T>{
-    const context=await this.current(caseId,actorEmail);
+    checkActor(caseId,actorEmail);
     const client=await this.pool.connect();
     try{
       await client.query('BEGIN');
       const lock=await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
       if(!lock.rows[0])throw new PaidAssessmentPreparationSelectionError(404,'CASE_NOT_FOUND');
-      await this.assertCurrent(client,caseId,context.handoff);
-      const latest=await client.query<{id:string}>(
-        'SELECT id FROM paid_assessment_source_handoff_v2 WHERE source_case_id=$1 ORDER BY version DESC LIMIT 1',[caseId]);
-      if(latest.rows[0]?.id!==context.handoff.id)throw new PaidAssessmentPreparationSelectionError(409,'HANDOFF_STALE');
+      const context=await this.current(client,caseId,actorEmail);
       const result=await client.query<SelectionRow>(
         `SELECT ${columns} FROM paid_assessment_preparation_selection_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[context.handoff.id]);
       const row=result.rows[0];
@@ -228,22 +229,14 @@ export class PaidAssessmentPreparationSelectionRepo {
     checkActor(caseId, actorEmail);
     const parsed = paidAssessmentPreparationSelectionSchema.safeParse(selection);
     if (!parsed.success) throw new PaidAssessmentPreparationSelectionError(400, 'INVALID_SELECTION');
-    const context = await this.current(caseId, actorEmail);
     const selectionValue = parsed.data;
-    const projection = compute(context.handoff, context.report, selectionValue);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       const lock = await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE', [caseId]);
       if (!lock.rows[0]) throw new PaidAssessmentPreparationSelectionError(404, 'CASE_NOT_FOUND');
-      await this.assertCurrent(client, caseId, context.handoff);
-      const latestHandoff = await client.query<{ id: string }>(
-        'SELECT id FROM paid_assessment_source_handoff_v2 WHERE source_case_id=$1 ORDER BY version DESC LIMIT 1',
-        [caseId],
-      );
-      if (latestHandoff.rows[0]?.id !== context.handoff.id) {
-        throw new PaidAssessmentPreparationSelectionError(409, 'HANDOFF_STALE');
-      }
+      const context = await this.current(client, caseId, actorEmail);
+      const projection = compute(context.handoff, context.report, selectionValue);
       const prior = await client.query<SelectionRow>(
         `SELECT ${columns} FROM paid_assessment_preparation_selection_v1
           WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`, [context.handoff.id],
