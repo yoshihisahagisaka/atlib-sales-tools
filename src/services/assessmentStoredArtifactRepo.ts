@@ -1,10 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
-import {validateStoredDeliverableArtifact,reviewDeliverableArtifact,supersedeDeliverableArtifact,
+import {validateStoredDeliverableArtifact,reviewDeliverableArtifact,supersedeDeliverableArtifact,deliverableReviewActionSchema,deliverableReviewAuthoritySchema,
   type DeliverableArtifact,type DeliverableReviewAction,type DeliverableReviewAuthority} from '../domain/paidAssessmentDeliverableReview';
 import {artifactLocationSchema,assessmentArtifactKey,type AssessmentArtifactLocation,type AssessmentArtifactStore,type AssessmentArtifactTarget} from './assessmentArtifactStorage';
-import type {AssessmentCaseAccess} from './assessmentCaseAccess';
+import {assertAssessmentCaseAccess,type AssessmentCaseAccess} from './assessmentCaseAccess';
 
 const uuid=z.string().uuid();
 function stop(code:string):never{throw new TypeError(code);}
@@ -34,6 +34,10 @@ export class AssessmentStoredArtifactRepo{
     if(caseId!==this.access.case_id)stop('ASSESSMENT_ARTIFACT_CASE_MISMATCH');
   }
   async latest(caseId:string,artifactId:string):Promise<StoredAssessmentArtifact>{
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_READ');
+    return this.load(caseId,artifactId);
+  }
+  private async load(caseId:string,artifactId:string):Promise<StoredAssessmentArtifact>{
     this.checkCase(caseId);uuid.parse(artifactId);
     const rows=await this.client.query<Row>(`SELECT ${artifactColumns}
       FROM public.paid_assessment_deliverable_artifact_v1 a
@@ -56,6 +60,7 @@ export class AssessmentStoredArtifactRepo{
    * same locked case. The storage adapter must read back the exact generation.
    * Reserve/reconcile the object ID before calling store.create in the caller. */
   async insertGenerated(input:DeliverableArtifact,locationInput:AssessmentArtifactLocation):Promise<StoredAssessmentArtifact>{
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_GENERATE');
     const a=validateStoredDeliverableArtifact(input),l=artifactLocationSchema.parse(locationInput);
     this.checkCase(a.caseId);
     if(a.status!=='INTERNAL_REVIEW'||a.events.length!==1||a.generatedBy!==this.access.principal_id||
@@ -81,18 +86,23 @@ export class AssessmentStoredArtifactRepo{
    * before calling. The SQL sequence trigger rejects concurrent stale appends.
    * The authority's principal must be the same local stable principal. */
   async review(caseId:string,artifactId:string,action:DeliverableReviewAction,authority:DeliverableReviewAuthority):Promise<StoredAssessmentArtifact>{
-    if(authority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
-    const current=await this.latest(caseId,artifactId);
+    const command=deliverableReviewActionSchema.parse(action);
+    assertAssessmentCaseAccess(this.client,this.access,command.action==='RETURN'?'DELIVERABLE_RETURN':'DELIVERABLE_APPROVE_INTERNAL');
+    const verifiedAuthority=deliverableReviewAuthoritySchema.parse(authority);
+    if(verifiedAuthority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
+    const current=await this.load(caseId,artifactId);
     const bytes=await this.store.read(target(current.artifact),current.location);
-    const result=reviewDeliverableArtifact(current.artifact,action,authority,bytes);
+    const result=reviewDeliverableArtifact(current.artifact,command,verifiedAuthority,bytes);
     await this.append(artifactId,result.events.at(-1)!);
     return {artifact:result,location:current.location};
   }
   async supersede(caseId:string,artifactId:string,authority:DeliverableReviewAuthority,reason:string):Promise<StoredAssessmentArtifact>{
-    if(authority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
-    const current=await this.latest(caseId,artifactId);
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_SUPERSEDE');
+    const verifiedAuthority=deliverableReviewAuthoritySchema.parse(authority);
+    if(verifiedAuthority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
+    const current=await this.load(caseId,artifactId);
     const bytes=await this.store.read(target(current.artifact),current.location);
-    const result=supersedeDeliverableArtifact(current.artifact,authority,reason,bytes);
+    const result=supersedeDeliverableArtifact(current.artifact,verifiedAuthority,reason,bytes);
     await this.append(artifactId,result.events.at(-1)!);
     return {artifact:result,location:current.location};
   }

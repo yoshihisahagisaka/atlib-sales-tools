@@ -34,6 +34,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE b public.paid_assessment_case_binding_v1%ROWTYPE;
         a public.paid_assessment_case_assignment_v1%ROWTYPE;
 BEGIN
+  -- A failed second resolution must not leave a prior operation context usable.
+  PERFORM set_config('atlib.assessment_case','',true);
+  PERFORM set_config('atlib.assessment_principal','',true);
+  PERFORM set_config('atlib.assessment_mapping_revision','',true);
+  PERFORM set_config('atlib.assessment_permission','',true);
   SELECT * INTO b FROM public.paid_assessment_case_binding_v1 x WHERE x.case_id=p_case AND x.active FOR SHARE;
   IF NOT FOUND THEN RETURN; END IF;
   SELECT * INTO a FROM public.paid_assessment_case_assignment_v1 x
