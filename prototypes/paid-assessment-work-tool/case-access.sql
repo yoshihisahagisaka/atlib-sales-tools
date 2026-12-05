@@ -14,7 +14,7 @@ CREATE TABLE public.paid_assessment_case_assignment_v1(
   subject TEXT NOT NULL CHECK(length(subject) BETWEEN 1 AND 255),
   factact_actor_id UUID NOT NULL,
   permissions TEXT[] NOT NULL CHECK(cardinality(permissions)>0 AND
-    permissions <@ ARRAY['WORK_READ','WORK_WRITE','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']::TEXT[] AND array_position(permissions,NULL) IS NULL),
+    permissions <@ ARRAY['WORK_READ','WORK_WRITE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']::TEXT[] AND array_position(permissions,NULL) IS NULL),
   effective_from TIMESTAMPTZ NOT NULL, effective_until TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ, approved_by TEXT NOT NULL CHECK(btrim(approved_by)<>''), approved_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY(case_id,principal_id), UNIQUE(case_id,issuer,subject),

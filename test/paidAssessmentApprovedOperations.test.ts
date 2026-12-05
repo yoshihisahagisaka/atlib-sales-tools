@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {GcsAssessmentArtifactStore,assessmentArtifactKey,type AssessmentArtifactTarget} from '../src/services/assessmentArtifactStorage';
-import {validateAssessmentResolution,type AssessmentResolutionRequest} from '../src/domain/paidAssessmentEvidenceResolution';
+import {resolveAssessmentApproval,validateAssessmentResolution,type AssessmentResolutionRequest} from '../src/domain/paidAssessmentEvidenceResolution';
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const target:AssessmentArtifactTarget={caseId:id,artifactId:other,version:1,format:'PDF'};
 const bytes=Buffer.from('%PDF-1.7\nsynthetic\n'),bucket='isolated-assessment-test';
@@ -49,4 +49,12 @@ test('resolution requires exact scope, purpose, version, fresh decision and veri
     {...response,references:[{...response.references[0],state:'UNKNOWN'}]},
     {...response,references:[]},
   ])assert.throws(()=>validateAssessmentResolution(request,raw,clock),/FACTACT_/);
+});
+test('approval obtains a fresh purpose-specific decision and rejects changed FACT text',async()=>{
+  const resolver={resolve:async(sent:AssessmentResolutionRequest)=>({...response,requestId:sent.requestId,purpose:'APPROVAL',scope:sent.scope,references:[{...response.references[0],reference:sent.references[0]}]})};
+  const input={scope:request.scope,reviewResolutionHash:'f'.repeat(64),references:request.references,
+    factClaims:[{reference:request.references[0]!,statement:response.references[0]!.statement}]};
+  const approved=await resolveAssessmentApproval(input,resolver,clock);
+  assert.equal(approved.reviewResolutionHash,'f'.repeat(64));assert.equal(approved.approvalReceipt.decisionId,'synthetic-decision');
+  await assert.rejects(resolveAssessmentApproval({...input,factClaims:[{reference:request.references[0]!,statement:'changed'}]},resolver,clock),/FACT_TEXT_MISMATCH/);
 });

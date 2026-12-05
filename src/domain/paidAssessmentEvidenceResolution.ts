@@ -47,6 +47,33 @@ export function validateAssessmentResolution(request:AssessmentResolutionRequest
   if(expected.size)stop('FACTACT_RESOLUTION_REFERENCE_MISMATCH');
   return result;
 }
+const approvalInputSchema=z.object({scope:scopeSchema,reviewResolutionHash:hash,
+  references:z.array(refSchema).min(1).max(300),factClaims:z.array(z.object({reference:refSchema,statement:z.string().min(1).max(4000)}).strict()).max(300)}).strict();
+export type AssessmentApprovalResolutionInput=z.infer<typeof approvalInputSchema>;
+/** Approval is a new authority decision, never reuse of a REVIEW receipt.
+ * The resolver must authenticate the service principal and re-evaluate the
+ * current Core scope. The prior review hash is an audit binding only and is
+ * intentionally not sent as authority. */
+export async function resolveAssessmentApproval(input:AssessmentApprovalResolutionInput,resolver:AssessmentEvidenceResolver,now:Date=new Date()){
+  const frozen=approvalInputSchema.parse(structuredClone(input));
+  const refs=new Map(frozen.references.map(ref=>[key(ref),ref]));
+  if(refs.size!==frozen.references.length)stop('FACTACT_RESOLUTION_REFERENCE_MISMATCH');
+  const claims=new Map<string,string>();
+  for(const claim of frozen.factClaims){
+    if(claim.reference.kind!=='FACT'||!refs.has(key(claim.reference))||claims.has(key(claim.reference)))stop('FACTACT_APPROVAL_CLAIM_INVALID');
+    claims.set(key(claim.reference),claim.statement);
+  }
+  const request=requestSchema.parse({requestId:randomUUID(),scope:frozen.scope,purpose:'APPROVAL',references:frozen.references});
+  let raw:unknown;try{raw=await resolver.resolve(structuredClone(request));}catch{return stop('FACTACT_RESOLVER_UNAVAILABLE');}
+  const resolution=validateAssessmentResolution(request,raw,now);
+  for(const item of resolution.references){
+    const statement=claims.get(key(item.reference));
+    if(statement!==undefined&&item.statement!==statement)stop('FACTACT_FACT_TEXT_MISMATCH');
+  }
+  return {reviewResolutionHash:frozen.reviewResolutionHash,approvalReceipt:{requestId:resolution.requestId,decisionId:resolution.decisionId,
+    scope:resolution.scope,decidedAt:resolution.decidedAt,validUntil:resolution.validUntil,references:resolution.references.map(item=>item.reference),
+    resolutionHash:contentHash(resolution)}};
+}
 /** Existing generic CORE_VERIFIED_REFERENCE cannot distinguish Core object
  * kinds. The trusted server must provide an explicit type-preserving binding
  * for each legacy reference. Never infer FACT from the legacy source kind.
