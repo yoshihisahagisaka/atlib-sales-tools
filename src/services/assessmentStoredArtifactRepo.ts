@@ -63,12 +63,14 @@ export class AssessmentStoredArtifactRepo{
     assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_RECONCILE');
     const a=validateStoredDeliverableArtifact(input),l=artifactLocationSchema.parse(locationInput);
     const reservationId=uuid.parse(reservationIdInput);this.checkCase(a.caseId);
-    const reserved=await this.client.query<{reserved_by_principal_id:string;action:string}>(`SELECT r.reserved_by_principal_id,e.action FROM public.paid_assessment_deliverable_reservation_v1 r
-      JOIN LATERAL(SELECT action FROM public.paid_assessment_deliverable_reservation_event_v1 WHERE reservation_id=r.id ORDER BY sequence DESC LIMIT 1)e ON true
+    await this.client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-reservation:' || $1::uuid::text, 0))",[reservationId]);
+    const reserved=await this.client.query<{reserved_by_principal_id:string;action:string;bucket:string;object_key:string;object_generation:string;size_bytes:number;artifact_sha256:string}>(`SELECT r.reserved_by_principal_id,e.action,e.bucket,e.object_key,e.object_generation,e.size_bytes,e.artifact_sha256 FROM public.paid_assessment_deliverable_reservation_v1 r
+      JOIN LATERAL(SELECT action,bucket,object_key,object_generation,size_bytes,artifact_sha256 FROM public.paid_assessment_deliverable_reservation_event_v1 WHERE reservation_id=r.id ORDER BY sequence DESC LIMIT 1)e ON true
       WHERE r.id=$1 AND r.case_id=$2 AND r.artifact_id=$3 AND r.artifact_version=$4 AND r.format=$5 AND r.expected_sha256=$6 AND r.expected_size_bytes=$7
         AND r.preparation_selection_hash=$8 AND r.workspace_hash=$9`,[reservationId,a.caseId,a.artifactId,a.version,a.format,a.artifactSha256,l.sizeBytes,a.preparationSelection.hash,a.workspace.hash]);
     const reservation=reserved.rows[0];
     if(!reservation||reserved.rows.length!==1||reservation.action!=='UPLOAD_CONFIRMED'||a.generatedBy!==reservation.reserved_by_principal_id||
+      reservation.bucket!==l.bucket||reservation.object_key!==l.key||reservation.object_generation!==l.generation||reservation.size_bytes!==l.sizeBytes||reservation.artifact_sha256!==l.sha256||
       a.status!=='INTERNAL_REVIEW'||a.events.length!==1||
       l.sha256!==a.artifactSha256||l.key!==assessmentArtifactKey(target(a)))stop('ASSESSMENT_GENERATED_ARTIFACT_INVALID');
     await this.store.read(target(a),l);

@@ -67,6 +67,8 @@ test('candidate SQL keeps reservation history immutable and RLS operation-specif
   assert.match(sql,/validate_assessment_deliverable_reservation_event/);
   assert.match(sql,/pg_advisory_xact_lock/);
   assert.match(sql,/Reservation location mismatch/);
+  assert.match(sql,/Finalization differs from confirmed generation/);
+  assert.match(sql,/Finalization requires complete artifact/);
   assert.match(sql,/Reservation actor mismatch/);
   assert.match(sql,/Reservation event time must be monotonic/);
   assert.doesNotMatch(sql,/FOR UPDATE/);
