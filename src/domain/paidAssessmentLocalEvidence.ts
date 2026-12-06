@@ -10,12 +10,14 @@ const refSchema=z.object({kind:z.literal('ASSESSMENT_VERIFIED_REFERENCE'),id:uui
 export type LocalAssessmentReference=z.infer<typeof refSchema>;
 // Case-scoped confirmation, NOT a second enterprise registry or Core identity.
 // The server must retain and verify actual source revision before confirmation.
+export const localAssessmentSourceSchema=z.object({kind:z.enum(['DOCUMENT','INTERVIEW_RECORD','SYSTEM_OBSERVATION']),id:uuid,version:z.number().int().positive(),sha256:hash,
+    locator:z.string().trim().min(1).max(500)}).strict();
+export type LocalAssessmentSource=z.infer<typeof localAssessmentSourceSchema>;
 export const localAssessmentConfirmationSchema=z.object({
   caseId:uuid,id:uuid,version:z.number().int().positive(),
   kind:z.enum(['FACT','UNKNOWN','EVIDENCE','OBSERVATION']),
   statement:z.string().trim().min(1).max(4000),
-  source:z.object({kind:z.enum(['DOCUMENT','INTERVIEW_RECORD','SYSTEM_OBSERVATION']),id:uuid,version:z.number().int().positive(),sha256:hash,
-    locator:z.string().trim().min(1).max(500)}).strict(),
+  source:localAssessmentSourceSchema,
   recordedBy:uuid,recordedAt:z.string().datetime(),
   confirmedBy:uuid.nullable(),confirmedAt:z.string().datetime().nullable(),
 }).strict().superRefine((v,ctx)=>{
@@ -80,7 +82,7 @@ export async function resolveLocalAssessmentReview(snapshot:WorkspaceSnapshot,pr
   const refs=new Map(claims.map(c=>[key(c.ref),c.ref]));
   if(refs.size>300||claims.length>3000)stop('ASSESSMENT_LOCAL_REFERENCE_LIMIT');
   const resolved=new Map<string,LocalAssessmentConfirmation>();
-  for(const [k,ref] of refs){
+  for(const [k,ref] of [...refs].sort(([a],[b])=>a.localeCompare(b))){
     const raw=await reader.readCurrent(input.caseId,ref);
     resolved.set(k,validateLocalAssessmentConfirmation(input.caseId,ref,raw,clock()));
   }
