@@ -110,7 +110,7 @@ export class AssessmentStandaloneReviewRepo{
     if(!latest||latest.id!==row.id||latest.payload_hash!==row.payload_hash||
       built.evidenceReviewHash!==row.evidence_review_hash||built.optionScenarioReviewHash!==row.option_scenario_review_hash)
       stop('ASSESSMENT_LOCAL_REVIEW_NOT_CURRENT');
-    return {...built,reviewId:row.id,revision:row.revision,payloadHash:row.payload_hash,
+    return {...built,caseId:row.case_id,reviewId:row.id,revision:row.revision,payloadHash:row.payload_hash,
       source:payload.source,selectionHash:payload.selectionHash,customerReleaseAllowed:false as const};
   }
 }

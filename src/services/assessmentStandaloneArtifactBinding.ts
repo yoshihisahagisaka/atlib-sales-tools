@@ -10,7 +10,7 @@ import type {AssessmentPermission} from './assessmentCaseAccess';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const currentReviewSchema=z.object({
-  reviewId:uuid,revision:z.number().int().positive(),payloadHash:hash,
+  caseId:uuid,reviewId:uuid,revision:z.number().int().positive(),payloadHash:hash,
   evidenceReviewHash:hash,optionScenarioReviewHash:hash,selectionHash:hash,
   source:z.object({selectionId:uuid,selectionVersion:z.number().int().positive(),
     workspaceVersion:z.number().int().positive(),workspaceHash:hash}).strict(),
@@ -35,6 +35,7 @@ export function buildStandaloneGeneratedArtifact(input:{
   actualBytes:Uint8Array;generatedBy:string;generatedAt:string;review:CurrentStandaloneReview;
 }):DeliverableArtifact{
   const review=currentReviewSchema.parse(input.review),payload=bytes(input.actualBytes);
+  if(review.caseId!==input.caseId)throw new TypeError('ASSESSMENT_ARTIFACT_REVIEW_CASE_MISMATCH');
   const artifact=deliverableArtifactSchema.parse({
     artifactId:uuid.parse(input.artifactId),caseId:uuid.parse(input.caseId),
     version:z.number().int().positive().parse(input.version),format:format.parse(input.format),
@@ -56,6 +57,7 @@ export function buildStandaloneReviewAuthority(input:{
   serverAt:string;permissions:readonly AssessmentPermission[];
 }):DeliverableReviewAuthority{
   const artifact=deliverableArtifactSchema.parse(input.artifact),review=currentReviewSchema.parse(input.review);
+  if(artifact.caseId!==review.caseId)throw new TypeError('ASSESSMENT_ARTIFACT_REVIEW_CASE_MISMATCH');
   if(artifact.preparationSelection.id!==review.source.selectionId||
     artifact.preparationSelection.version!==review.source.selectionVersion||
     artifact.preparationSelection.hash!==review.selectionHash||
