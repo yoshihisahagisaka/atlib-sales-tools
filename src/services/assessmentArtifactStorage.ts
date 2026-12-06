@@ -47,7 +47,8 @@ export interface AssessmentArtifactStore{
 /** Internal-only adapter. Deployment must verify a dedicated private bucket,
  * PAP/UBLA, least-privilege create/read IAM and lifecycle policy before wiring.
  * No URL signing, delete, overwrite, browser-facing path, or default bucket. */
-export class GcsAssessmentArtifactStore implements AssessmentArtifactStore{
+/** Shared internal transport. Only typed subclasses choose canonical keys and MIME. */
+class GcsAssessmentPrivateObjectStore{
   readonly bucket:string;
   constructor(bucket:string,private readonly tokenReader:TokenReader,private readonly transport:Fetcher=(url,init)=>fetch(url,init)){
     this.bucket=bucketSchema.parse(bucket);
@@ -75,9 +76,8 @@ export class GcsAssessmentArtifactStore implements AssessmentArtifactStore{
     try{return metaSchema.parse(JSON.parse((await this.bounded(response,65536)).toString('utf8')));}
     catch{return stop('ARTIFACT_STORAGE_METADATA_INVALID');}
   }
-  async create(target:AssessmentArtifactTarget,bytes:Uint8Array):Promise<AssessmentArtifactLocation>{
-    const t=targetSchema.parse(target),key=assessmentArtifactKey(t),mime=types[t.format].mime;
-    validateBytes(bytes,t.format);const payload=Buffer.from(bytes);
+  protected async createObject(key:string,mime:string,bytes:Uint8Array,validate:(bytes:Uint8Array)=>void):Promise<AssessmentArtifactLocation>{
+    validate(bytes);const payload=Buffer.from(bytes);
     const url='https://storage.googleapis.com/upload/storage/v1/b/'+encodeURIComponent(this.bucket)+'/o?uploadType=media&ifGenerationMatch=0&name='+encodeURIComponent(key);
     const response=await this.request('POST',url,payload,mime);
     if(response.status===412)stop('ARTIFACT_ALREADY_EXISTS_RECONCILE_NO_RETRY');
@@ -87,22 +87,65 @@ export class GcsAssessmentArtifactStore implements AssessmentArtifactStore{
     const location=artifactLocationSchema.parse({bucket:this.bucket,key,generation:meta.generation,sizeBytes:payload.byteLength,sha256:digest(payload)});
     // Object has been created; a later failure requires audited reconciliation,
     // not another upload. Only a successful exact generation readback returns.
-    await this.read(t,location);
+    await this.readObject(key,mime,location,validate);
     return location;
   }
-  async read(target:AssessmentArtifactTarget,input:AssessmentArtifactLocation):Promise<Buffer>{
-    const t=targetSchema.parse(target),location=artifactLocationSchema.parse(input);
-    if(location.bucket!==this.bucket||location.key!==assessmentArtifactKey(t))stop('ARTIFACT_STORAGE_TARGET_MISMATCH');
+  protected async readObject(key:string,mime:string,input:AssessmentArtifactLocation,validate:(bytes:Uint8Array)=>void):Promise<Buffer>{
+    const location=artifactLocationSchema.parse(input);
+    if(location.bucket!==this.bucket||location.key!==key)stop('ARTIFACT_STORAGE_TARGET_MISMATCH');
     const url='https://storage.googleapis.com/storage/v1/b/'+encodeURIComponent(this.bucket)+'/o/'+encodeURIComponent(location.key)+'?generation='+location.generation;
     const metaResponse=await this.request('GET',url+'&fields=bucket%2Cname%2Cgeneration%2Csize%2CcontentType');
     if(metaResponse.status!==200)stop('ARTIFACT_GENERATION_UNAVAILABLE');
     const meta=await this.metadata(metaResponse);
     if(meta.bucket!==location.bucket||meta.name!==location.key||meta.generation!==location.generation||
-      Number(meta.size)!==location.sizeBytes||meta.contentType!==types[t.format].mime)stop('ARTIFACT_STORAGE_METADATA_MISMATCH');
+      Number(meta.size)!==location.sizeBytes||meta.contentType!==mime)stop('ARTIFACT_STORAGE_METADATA_MISMATCH');
     const media=await this.request('GET',url+'&alt=media');
     if(media.status!==200)stop('ARTIFACT_GENERATION_UNAVAILABLE');
     const bytes=await this.bounded(media,location.sizeBytes);
     if(bytes.byteLength!==location.sizeBytes||digest(bytes)!==location.sha256)stop('ARTIFACT_STORAGE_BYTES_MISMATCH');
-    validateBytes(bytes,t.format);return bytes;
+    validate(bytes);return bytes;
+  }
+}
+
+export class GcsAssessmentArtifactStore extends GcsAssessmentPrivateObjectStore implements AssessmentArtifactStore{
+  async create(target:AssessmentArtifactTarget,bytes:Uint8Array):Promise<AssessmentArtifactLocation>{
+    const t=targetSchema.parse(target);
+    return this.createObject(assessmentArtifactKey(t),types[t.format].mime,bytes,b=>validateBytes(b,t.format));
+  }
+  async read(target:AssessmentArtifactTarget,location:AssessmentArtifactLocation):Promise<Buffer>{
+    const t=targetSchema.parse(target);
+    return this.readObject(assessmentArtifactKey(t),types[t.format].mime,location,b=>validateBytes(b,t.format));
+  }
+}
+const documentTargetSchema=z.object({caseId:z.string().uuid(),sourceId:z.string().uuid(),
+  version:z.literal(1),format:z.enum(['PDF','XLSX'])}).strict();
+export type AssessmentDocumentTarget=z.infer<typeof documentTargetSchema>;
+const documentTypes={PDF:{ext:'pdf',mime:'application/pdf'},XLSX:{ext:'xlsx',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}} as const;
+export function assessmentDocumentKey(input:AssessmentDocumentTarget):string{
+  const t=documentTargetSchema.parse(input);
+  return 'assessment/source/v1/'+t.caseId.toLowerCase()+'/'+t.sourceId.toLowerCase()+'/v1/original.'+documentTypes[t.format].ext;
+}
+/** Header check is only a bounded transport check, never a malware scan or
+ * actual file-format acceptance. Source registration must independently
+ * inspect content and bind an accepted scanner/inspection result to SHA. */
+export function validateAssessmentDocumentBytes(input:Uint8Array,format:AssessmentDocumentTarget['format']){
+  if(!(input instanceof Uint8Array)||input.byteLength<5||input.byteLength>MAX_ARTIFACT_BYTES)stop('DOCUMENT_SIZE_INVALID');
+  const h=Buffer.from(input.subarray(0,5));
+  if(format==='PDF'?h.toString('ascii')!=='%PDF-':h[0]!==0x50||h[1]!==0x4b||h[2]!==0x03||h[3]!==0x04)stop('DOCUMENT_HEADER_INVALID');
+}
+export interface AssessmentDocumentStore{
+  create(target:AssessmentDocumentTarget,bytes:Uint8Array):Promise<AssessmentArtifactLocation>;
+  read(target:AssessmentDocumentTarget,location:AssessmentArtifactLocation):Promise<Buffer>;
+}
+/** Internal only, requires committed source reservation and verified file
+ * inspection before registration. No browser URL, overwrite or deletion. */
+export class GcsAssessmentDocumentStore extends GcsAssessmentPrivateObjectStore implements AssessmentDocumentStore{
+  async create(target:AssessmentDocumentTarget,bytes:Uint8Array){
+    const t=documentTargetSchema.parse(target);
+    return this.createObject(assessmentDocumentKey(t),documentTypes[t.format].mime,bytes,b=>validateAssessmentDocumentBytes(b,t.format));
+  }
+  async read(target:AssessmentDocumentTarget,location:AssessmentArtifactLocation){
+    const t=documentTargetSchema.parse(target);
+    return this.readObject(assessmentDocumentKey(t),documentTypes[t.format].mime,location,b=>validateAssessmentDocumentBytes(b,t.format));
   }
 }
