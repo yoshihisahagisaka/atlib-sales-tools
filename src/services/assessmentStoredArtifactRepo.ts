@@ -52,6 +52,24 @@ export class AssessmentStoredArtifactRepo{
     if(result.rows.length!==1||result.rows[0]?.review_id!==uuid.parse(reviewId)||result.rows[0]?.review_payload_hash!==payloadHash)
       stop('ASSESSMENT_ARTIFACT_REVIEW_BINDING_STALE');
   }
+  /** Exact approved DOCX, read only under an active derivative operation.
+   * Lock its event sequence so a concurrent supersession cannot race the
+   * revalidation/finalization transaction. No additional public read grant. */
+  async approvedDocxForDerivative(artifactId:string,reviewId:string,payloadHash:string){
+    const op=this.access.permission;
+    if(op!=='DELIVERABLE_GENERATE'&&op!=='DELIVERABLE_RECONCILE'&&op!=='DELIVERABLE_APPROVE_INTERNAL')stop('ASSESSMENT_DERIVATIVE_ACCESS_DENIED');
+    assertAssessmentCaseAccess(this.client,this.access,op);
+    const id=uuid.parse(artifactId);
+    await this.client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-artifact:' || $1::uuid::text, 0))",[id]);
+    const manifest=await this.client.query<{review_id:string;review_payload_hash:string}>(`SELECT review_id,review_payload_hash
+      FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2`,[this.access.case_id,id]);
+    if(manifest.rows.length!==1||manifest.rows[0]?.review_id!==uuid.parse(reviewId)||manifest.rows[0]?.review_payload_hash!==payloadHash)
+      stop('ASSESSMENT_DERIVATIVE_REVIEW_MISMATCH');
+    const current=await this.load(this.access.case_id,id);
+    if(current.artifact.format!=='DOCX'||current.artifact.status!=='INTERNALLY_APPROVED')stop('ASSESSMENT_DERIVATIVE_SOURCE_NOT_APPROVED');
+    const bytes=await this.store.read(target(current.artifact),current.location);
+    return {...current,bytes};
+  }
   async listStandalone(){
     assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_READ');
     const result=await this.client.query<{artifact_id:string;review_id:string;review_payload_hash:string}>(`SELECT m.artifact_id,m.review_id,m.review_payload_hash

@@ -6,9 +6,14 @@ CREATE TABLE public.paid_assessment_standalone_artifact_command_v1(
  request_id UUID NOT NULL,reservation_id UUID NOT NULL UNIQUE REFERENCES public.paid_assessment_deliverable_reservation_v1(id) ON DELETE RESTRICT,
  artifact_id UUID NOT NULL UNIQUE,review_id UUID NOT NULL REFERENCES public.paid_assessment_standalone_review_v1(id) ON DELETE RESTRICT,
  review_payload_hash TEXT NOT NULL CHECK(review_payload_hash~'^[0-9a-f]{64}$'),
- format TEXT NOT NULL CHECK(format IN ('DOCX','PPTX')),artifact_json JSONB NOT NULL CHECK(jsonb_typeof(artifact_json)='object'),
+ format TEXT NOT NULL CHECK(format IN ('DOCX','PPTX','PDF','EVIDENCE_BOOK')),
+ derivation_json JSONB CHECK(derivation_json IS NULL OR jsonb_typeof(derivation_json)='object'),
+ artifact_json JSONB NOT NULL CHECK(jsonb_typeof(artifact_json)='object'),
  author_id UUID NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(case_id,request_id),
+ CHECK((format IN ('PDF','EVIDENCE_BOOK'))=(derivation_json IS NOT NULL)),
+ CHECK(derivation_json IS NULL OR (derivation_json->>'format' IS NOT DISTINCT FROM format AND derivation_json->>'outputSha256' IS NOT DISTINCT FROM artifact_json->>'artifactSha256')),
+
  CHECK(artifact_json->>'caseId' IS NOT DISTINCT FROM case_id::TEXT AND artifact_json->>'artifactId' IS NOT DISTINCT FROM artifact_id::TEXT
    AND artifact_json->>'format' IS NOT DISTINCT FROM format AND artifact_json->>'generatedBy' IS NOT DISTINCT FROM author_id::TEXT)
 );
@@ -17,7 +22,7 @@ ALTER TABLE public.paid_assessment_standalone_artifact_command_v1 ENABLE ROW LEV
 ALTER TABLE public.paid_assessment_standalone_artifact_command_v1 FORCE ROW LEVEL SECURITY;
 CREATE POLICY assessment_standalone_artifact_command_read ON public.paid_assessment_standalone_artifact_command_v1 FOR SELECT USING(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL'
- AND current_setting('atlib.assessment_permission',true) IN ('DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_APPROVE_INTERNAL'));
+ AND current_setting('atlib.assessment_permission',true) IN ('DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_GENERATE'));
 CREATE POLICY assessment_standalone_artifact_command_insert ON public.paid_assessment_standalone_artifact_command_v1 FOR INSERT WITH CHECK(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND author_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
  AND current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RESERVE'
