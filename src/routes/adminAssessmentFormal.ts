@@ -8,6 +8,10 @@ import {WorkspaceDraftError,type AssessmentWorkspaceDraftRepo} from '../services
 
 import {AssessmentLocalEvidenceRepo} from '../services/assessmentLocalEvidenceRepo';
 import {AssessmentLocalTextSourceRepo} from '../services/assessmentLocalTextSourceRepo';
+import {AssessmentStandaloneReviewRepo} from '../services/assessmentStandaloneReviewRepo';
+import {standaloneReviewCommandSchema,standaloneReviewInput} from '../domain/paidAssessmentStandaloneReviewCommand';
+import {renderPaidAssessmentWordDraft} from '../services/paidAssessmentWordDraft';
+import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessmentExecutiveSlidesDraft';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const localRef=z.object({kind:z.literal('ASSESSMENT_VERIFIED_REFERENCE'),id:uuid,version:z.number().int().positive(),hash}).strict();
@@ -37,6 +41,8 @@ export function createAdminAssessmentFormalRouter(deps:{
   expectedOrigin:string;
   /** Test/staging composition must opt in; default source-only factory. */
   enableLocalTextEvidence?:boolean;
+  /** Isolated formal text workflow; no customer release or production mount. */
+  enableStandaloneReview?:boolean;
 }){
   const expectedOrigin=new URL(deps.expectedOrigin).origin;
   const router=Router();
@@ -106,6 +112,47 @@ export function createAdminAssessmentFormalRouter(deps:{
     }));
     router.post('/:caseId/evidence/confirm',evidenceCommand(confirmEvidence,'EVIDENCE_CONFIRM',(repo,_sources,input)=>repo.confirm(input.reference,input.kind)));
     router.post('/:caseId/evidence/revoke',evidenceCommand(revokeEvidence,'EVIDENCE_REVOKE',async(repo,_sources,input)=>{await repo.revoke(input.reference,input.reason);return {revoked:true};}));
+  }
+  if(deps.enableStandaloneReview===true){
+    router.post('/:caseId/review/record',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),body=standaloneReviewCommandSchema.safeParse(req.body);
+      if(!caseId.success||!body.success||body.data.input.caseId!==caseId.data||
+        body.data.input.workspaceHash!==body.data.source.workspaceHash){
+        res.status(400).json({error:'INVALID_STANDALONE_REVIEW_COMMAND'});return;
+      }
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'EVIDENCE_REVIEW',async(client,access)=>{
+          const sources=new AssessmentLocalTextSourceRepo(client,access);
+          const repository=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,sources);
+          return repository.record(body.data.source,standaloneReviewInput(body.data),body.data.editorial);
+        });
+        res.status(201).json(result);
+      }catch(error){
+        if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_REVIEW_CONFLICT'});return;}
+        reply(res,error);
+      }
+    });
+    // Immediate internal preview from persisted, current review. This is NOT
+    // a stored artifact or an approval, and cannot be used for customer release.
+    router.post('/:caseId/review/preview',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),body=z.object({id:uuid,payloadHash:hash,format:z.enum(['DOCX','PPTX'])}).strict().safeParse(req.body);
+      if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_PREVIEW_COMMAND'});return;}
+      try{
+        const output=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_GENERATE',async(client,access)=>{
+          const repository=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,new AssessmentLocalTextSourceRepo(client,access));
+          const current=await repository.readForArtifact({id:body.data.id,payloadHash:body.data.payloadHash});
+          return body.data.format==='DOCX'?renderPaidAssessmentWordDraft(current.assessment,current.layout):
+            renderPaidAssessmentExecutiveSlidesDraft({assessment:current.assessment,slides:[]},current.layout);
+        });
+        res.set('Content-Type',output.mimeType).set('Content-Disposition','attachment; filename="'+output.filename+'"')
+          .set('X-Content-Type-Options','nosniff').set('X-Assessment-Output-Status','INTERNAL_REVIEW_DRAFT').send(output.bytes);
+      }catch(error){
+        if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_PREVIEW_CONFLICT'});return;}
+        reply(res,error);
+      }
+    });
   }
   return router;
 }
