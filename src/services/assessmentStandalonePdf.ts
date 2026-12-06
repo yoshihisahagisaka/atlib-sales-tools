@@ -77,9 +77,11 @@ export async function renderEvidenceBookDocx(projection:Awaited<ReturnType<typeo
    new Paragraph({text:'内部確認用・未承認。選択された確認済み情報の要約です。原本全体や未確認情報を証明するものではありません。'})];
  const names={DOCUMENT:'提供資料',INTERVIEW_RECORD:'ヒアリング記録',SYSTEM_OBSERVATION:'システム調査記録'};
  for(const e of projection.entries){
-   children.push(new Paragraph({heading:HeadingLevel.HEADING_2,text:'根拠 '+e.number+'｜'+(e.kind==='FACT'?'確認済み事実':'確認済み根拠')}),
-     new Paragraph({children:[new TextRun({text:e.statement,...run})]}),
-     new Paragraph({text:'取得元：'+names[e.sourceKind]+'　確認日：'+e.confirmedDate}));
+   const indent={left:720,right:720};
+   children.push(new Paragraph({heading:HeadingLevel.HEADING_2,keepNext:true,keepLines:true,indent,pageBreakBefore:e.number>1&&(e.number-1)%8===0,
+       text:'根拠 '+e.number+'｜'+(e.kind==='FACT'?'確認済み事実':'確認済み根拠')}),
+     new Paragraph({keepNext:true,keepLines:true,indent,children:[new TextRun({text:e.statement,...run})]}),
+     new Paragraph({keepLines:true,indent,text:'取得元：'+names[e.sourceKind]+'　確認日：'+e.confirmedDate}));
  }
  return Packer.toBuffer(new Document({styles:{default:{document:{run:{...run,size:22}},heading1:{run},heading2:{run}}},
    sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1134,right:1134,bottom:1134,left:1134}}},children}]}));

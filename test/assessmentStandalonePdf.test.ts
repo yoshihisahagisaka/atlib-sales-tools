@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {buildEvidenceBookProjection,convertAssessmentPdf,type AssessmentPdfConverter} from '../src/services/assessmentStandalonePdf';
+import JSZip from 'jszip';
+import {buildEvidenceBookProjection,convertAssessmentPdf,renderEvidenceBookDocx,type AssessmentPdfConverter} from '../src/services/assessmentStandalonePdf';
 import {localAssessmentReference,localAssessmentConfirmationSchema} from '../src/domain/paidAssessmentLocalEvidence';
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const record=localAssessmentConfirmationSchema.parse({caseId:id,id:other,version:2,kind:'FACT',statement:'確認済み事実',
@@ -16,6 +17,15 @@ test('Evidence Book selects only exact current review references and excludes so
  await assert.rejects(buildEvidenceBookProjection(id,[],[ref],reader),/SELECTION_INVALID/);
  await assert.rejects(buildEvidenceBookProjection(id,[ref],[ref,ref],reader),/SELECTION_INVALID/);
  await assert.rejects(buildEvidenceBookProjection(other,[ref],[ref],reader),/REFERENCE_MISMATCH/);
+ await assert.rejects(buildEvidenceBookProjection(id,[ref],[ref],{readCurrent:async()=>null}),/invalid_type/);
+});
+test('Evidence Book DOCX renders Japanese disclosure labels and contains no private locator or actor IDs',async()=>{
+ const ref=localAssessmentReference(record),projection=await buildEvidenceBookProjection(id,[ref],[ref],{readCurrent:async()=>record});
+ const bytes=await renderEvidenceBookDocx(projection),zip=await JSZip.loadAsync(bytes);
+ const xml=await zip.file('word/document.xml')!.async('string');
+ assert.match(xml,/設計Assessment/);assert.match(xml,/内部確認用/);assert.match(xml,/確認済み事実/);assert.match(xml,/提供資料/);
+ assert.match(xml,/<w:keepNext\/>/);assert.match(xml,/<w:keepLines\/>/);
+ assert.doesNotMatch(xml,/PRIVATE_LOCATOR/);assert.doesNotMatch(xml,new RegExp(other));
 });
 test('conversion receipt must bind exact source bytes and configured converter; no missing converter fallback',async()=>{
  const docx=Buffer.from([80,75,3,4,1]),pdf=Buffer.from('%PDF-1.7\nfixture');
