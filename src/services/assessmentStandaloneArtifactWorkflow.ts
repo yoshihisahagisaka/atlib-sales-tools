@@ -36,8 +36,20 @@ function matches(row:Manifest,cmd:Command,actor:string){
   if(row.review_id!==cmd.reviewId||row.review_payload_hash!==cmd.reviewPayloadHash||row.format!==cmd.format||row.author_id!==actor)
     stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
 }
-const response=(reservationId:string,artifactId:string,status:'FINALIZED'|'EXISTING_REQUEST_CHECK_STATUS'|'PENDING_RECONCILIATION')=>
+type WorkflowStatus='FINALIZED'|'PENDING_RECONCILIATION';
+const response=(reservationId:string,artifactId:string,status:WorkflowStatus)=>
   ({reservationId,artifactId,status,customerReleaseAllowed:false as const});
+export function standaloneGenerationStatus(action:string):WorkflowStatus{
+  if(action==='FINALIZED')return 'FINALIZED';
+  if(['RESERVED','RECONCILIATION_REQUIRED','UPLOAD_CONFIRMED'].includes(action))return 'PENDING_RECONCILIATION';
+  return stop('ASSESSMENT_GENERATION_STATUS_INVALID');
+}
+async function discoverStatus(client:PoolClient,reservationId:string):Promise<WorkflowStatus>{
+  const rows=await client.query<{action:string}>(`SELECT action FROM public.paid_assessment_deliverable_reservation_event_v1
+    WHERE reservation_id=$1 ORDER BY sequence DESC LIMIT 1`,[uuid.parse(reservationId)]);
+  if(rows.rows.length!==1||!rows.rows[0])stop('ASSESSMENT_GENERATION_STATUS_INVALID');
+  return standaloneGenerationStatus(rows.rows[0].action);
+}
 /** Internal standalone normal path. Every DB step has its own operation
  * capability. No external write in a DB transaction. A committed command
  * prevents replay from re-uploading even after an uncertain response.
@@ -45,9 +57,10 @@ const response=(reservationId:string,artifactId:string,status:'FINALIZED'|'EXIST
 export async function generateStandaloneAssessmentArtifact(deps:Dependencies,caseInput:string,identity:StaffVerifiedIdentity|undefined,command:Command){
   const caseId=uuid.parse(caseInput),cmd=standaloneGenerateCommandSchema.parse(command);
   const existing=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_RESERVE',async(client,access)=>{
-    const old=await find(client,caseId,cmd.requestId);if(old)matches(old,cmd,access.principal_id);return old;
+    const old=await find(client,caseId,cmd.requestId);if(!old)return null;
+    matches(old,cmd,access.principal_id);return {row:old,status:await discoverStatus(client,old.reservation_id)};
   });
-  if(existing)return response(existing.reservation_id,existing.artifact_id,'EXISTING_REQUEST_CHECK_STATUS');
+  if(existing)return response(existing.row.reservation_id,existing.row.artifact_id,existing.status);
   const generated=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_GENERATE',async(client,access)=>{
     const review=await reviews(deps,client,access).readForArtifact({id:cmd.reviewId,payloadHash:cmd.reviewPayloadHash});
     const output=cmd.format==='DOCX'?await renderPaidAssessmentWordDraft(review.assessment,review.layout):
@@ -60,7 +73,7 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
     await client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-standalone-generation:' || $1::uuid::text,0))",[caseId]);
     if(access.principal_id!==generated.author)stop('ASSESSMENT_GENERATION_ACTOR_CHANGED');
     const old=await find(client,caseId,cmd.requestId);
-    if(old){matches(old,cmd,access.principal_id);return {kind:'EXISTING' as const,row:old};}
+    if(old){matches(old,cmd,access.principal_id);return {kind:'EXISTING' as const,row:old,status:await discoverStatus(client,old.reservation_id)};}
     const versions=await client.query<{version:number}>(`SELECT COALESCE(MAX(artifact_version),0)+1 AS version
       FROM public.paid_assessment_deliverable_reservation_v1 WHERE case_id=$1 AND format=$2`,[caseId,cmd.format]);
     const version=z.number().int().positive().max(2147483647).parse(versions.rows[0]?.version);
@@ -75,7 +88,7 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
       cmd.reviewId,cmd.reviewPayloadHash,cmd.format,JSON.stringify(artifact),access.principal_id]);
     return {kind:'NEW' as const,reservation,artifact};
   });
-  if(reserved.kind==='EXISTING')return response(reserved.row.reservation_id,reserved.row.artifact_id,'EXISTING_REQUEST_CHECK_STATUS');
+  if(reserved.kind==='EXISTING')return response(reserved.row.reservation_id,reserved.row.artifact_id,reserved.status);
   const {reservation,artifact}=reserved;
   async function current(client:PoolClient,access:LocalAssessmentCaseAccess):Promise<DeliverableArtifact>{
     const manifest=await find(client,caseId,cmd.requestId);

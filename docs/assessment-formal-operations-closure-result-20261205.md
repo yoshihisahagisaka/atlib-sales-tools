@@ -282,3 +282,27 @@ Required rerun after operator reauthentication: use the existing fixed PG16 and 
 - The verified text-source formal API remains independently runnable and is not blocked by the document lane. The formal production router remains intentionally unmounted pending runtime provisioning and strict end-to-end command composition.
 - A production-like existing-UI workflow through stored review, reservation/finalization, distinct internal approval, DOCX-derived PDF, Evidence Book and authorized download has not yet been accepted on PC/mobile. Pure repository and mock route checks are not substituted for this gate.
 - The fixed PDF converter image and the general container image remain Security NO-GO. Customer release remains disabled.
+
+## Actual workflow checkpoint - 2026-12-06
+
+### Fixed input and idempotent recovery correction
+
+- Starting commit `bf270f18aac43f988af16b8320fd32ad89ff16ab` and tree `147dca4497535effa3669597f46f2045ffcca747` matched exactly.
+- A repeated artifact-generation request now discovers its actual server state from the latest append-only reservation event. `FINALIZED` is returned only for a recorded finalization; reserved, upload-confirmed and reconciliation-required requests return `PENDING_RECONCILIATION` and never upload again.
+- Unknown or client-asserted states fail closed. Existing request ID, actor, review hash, format, reservation and artifact bindings remain unchanged.
+
+### Isolated PostgreSQL 16 evidence
+
+- Reused fixed PostgreSQL image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` on `atlib-test-runner` through IAP.
+- A disposable database used separate Migration Owner and NOSUPERUSER/NOBYPASSRLS Runtime roles with FORCE RLS. It proved operation-scoped authority, immutable formal review/reservation/command-manifest inserts, retry discovery from the committed `RESERVED` ledger event, one manifest for one request, cross-case invisibility, and denial of UPDATE and TRUNCATE while the manifest remained present.
+- Result: `ASSESSMENT_ACTUAL_WORKFLOW_PG16_ACCEPTANCE_PASS`. The disposable container was removed. No shared database, numbered migration, bucket, IAM assignment or production resource was changed.
+
+### Honest acceptance boundary and construction proposal
+
+- Node.js `v24.18.0` TypeScript build: PASS. Formal source/review/artifact focused suite: 14 PASS / 0 FAIL / 0 SKIP, including the new status-discovery test.
+- Full non-browser regression: 686 total / 673 PASS / 4 baseline FAIL / 9 opt-in or external-environment SKIP. The unchanged failures remain two `currentDesignV1.golden.test.ts` and two `freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts`; no new failure is attributable to this checkpoint.
+- Production dependency audit: 0 vulnerabilities (`npm audit --omit=dev`). This does not clear the container Security Gate. `git diff --check`: PASS.
+- The existing consultant workspace JavaScript does not call the formal source/review/generation/approval/download endpoints, and the formal router remains intentionally unmounted in the production server. Therefore an existing-UI text-evidence-to-download PC/mobile E2E was not executed and is not reported as accepted.
+- The PG16 result validates the real persistence, authority, RLS and idempotency ledger boundaries; it does not substitute for browser/router, actual object storage, malware scanner, DOCX-derived PDF, Evidence Book, Microsoft Office, or distinct-user download acceptance.
+- `docs/assessment-standalone-service-infrastructure-proposal-20261206.md` defines the concrete private-bucket, IAM, scanner, migration/runtime, retention, legal-hold, customer-release, cost and approval candidate without provisioning it.
+- Security Gate remains NO-GO. FACTACT remains deferred to Phase 2. Production/shared migration, migration numbering, bucket/IAM/scanner construction, registry publication, deployment, merge and customer submission remain prohibited.
