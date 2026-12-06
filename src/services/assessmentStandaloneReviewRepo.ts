@@ -69,6 +69,15 @@ export class AssessmentStandaloneReviewRepo{
       FROM public.paid_assessment_standalone_review_v1 WHERE case_id=$1 ORDER BY revision DESC LIMIT 1`,[this.access.case_id]);
     return result.rows[0]??null;
   }
+  /** Latest review metadata for reopening the case, not reusable authority. */
+  async currentMetadata(){
+    assertLocalAssessmentCaseAccess(this.client,this.access,'WORK_READ');
+    const row=await this.latest();
+    if(!row)return null;
+    const payload=readPayload(row.payload_json);
+    if(row.case_id!==this.access.case_id||contentHash(payload)!==row.payload_hash)stop('ASSESSMENT_LOCAL_REVIEW_INTEGRITY_MISMATCH');
+    return {id:row.id,revision:row.revision,payloadHash:row.payload_hash,source:payload.source,selectionHash:payload.selectionHash};
+  }
   async record(sourceInput:StandaloneReviewSource,input:WorkspaceReviewInput,editorial:StandaloneReviewEditorial){
     assertLocalAssessmentCaseAccess(this.client,this.access,'EVIDENCE_REVIEW');
     const source=sourceSchema.parse(sourceInput),review=checkedInput(input),edit=editorialSchema.parse(editorial);

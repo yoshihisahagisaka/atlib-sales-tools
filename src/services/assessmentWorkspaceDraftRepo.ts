@@ -78,6 +78,21 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
       throw new WorkspaceDraftError(409,'WORKSPACE_VERSION_CONFLICT');
     return {view,workspace};
   }
+  /** Server-derived revision for the existing editor. No client hash needed
+   * for discovery; later formal writes still require the exact returned hash. */
+  async readAuthorizedCurrent(client:PoolClient,access:AssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,
+    expected:{selectionId:string;selectionVersion:number;workspaceVersion:number}){
+    assertAssessmentCaseAccess(client,access,'WORK_READ');
+    const revision=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      workspaceVersion:z.number().int().positive()}).strict().parse(expected);
+    const view=await preparation.readAuthorizedLatest(client,access),{saved}=prepared(view);
+    if(saved.sourceCaseId!==access.case_id||saved.id!==revision.selectionId||saved.version!==revision.selectionVersion)
+      throw new WorkspaceDraftError(409,'PREPARATION_STALE');
+    const workspace=await this.prior(client,saved);
+    if(!workspace||workspace.version!==revision.workspaceVersion)throw new WorkspaceDraftError(409,'WORKSPACE_VERSION_CONFLICT');
+    return {view,workspace,workspaceHash:contentHash(workspace.snapshot)};
+  }
   async latest(caseId:string,actor:string){
     return this.preparation.withLockedLatest(caseId,actor,async(client,view)=>{
       const {saved}=prepared(view);return this.prior(client,saved);

@@ -86,6 +86,20 @@ export class AssessmentLocalEvidenceRepo implements LocalAssessmentConfirmationR
       (case_id,evidence_id,revision,action,record_json,record_hash,actor_id,recorded_at,reason)
       VALUES($1,$2,$3,'REVOKED',NULL,NULL,$4,$5,$6)`,[current.caseId,current.id,current.version+1,this.access.principal_id,at,why]);
   }
+  /** Metadata-only current case list for the existing editor. The review
+   * still re-reads original bytes under its own permission and locks. */
+  async listCurrent(){
+    this.check('WORK_READ');
+    const result=await this.client.query<Row>(`SELECT DISTINCT ON (evidence_id) case_id,evidence_id,revision,action,record_json,record_hash,actor_id,recorded_at
+      FROM public.paid_assessment_local_evidence_revision_v1 WHERE case_id=$1 ORDER BY evidence_id,revision DESC LIMIT 301`,[this.access.case_id]);
+    if(result.rows.length>300)stop('ASSESSMENT_LOCAL_REFERENCE_LIMIT');
+    return result.rows.filter(row=>row.action!=='REVOKED').map(row=>{
+      const reference=referenceSchema.parse({kind:'ASSESSMENT_VERIFIED_REFERENCE',id:row.evidence_id,version:row.revision,hash:row.record_hash});
+      const record=this.decode(row,reference);
+      return {reference,kind:record.kind,statement:record.statement,sourceKind:record.source.kind,locator:record.source.locator,
+        recordedAt:record.recordedAt,confirmedAt:record.confirmedAt};
+    });
+  }
   async readCurrent(caseId:string,reference:LocalAssessmentReference):Promise<LocalAssessmentConfirmation>{
     const permission=this.access.permission;
     if(!['WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE'].includes(permission))stop('ASSESSMENT_LOCAL_READ_DENIED');
