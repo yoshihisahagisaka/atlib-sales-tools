@@ -109,7 +109,8 @@ export function createAdminAssessmentFormalRouter(deps:{
           const review=await new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,sources).currentMetadata();
           return {kind:'FORMAL_CURRENT_SOURCE',customerReleaseAllowed:false as const,
             source:{...body.data,workspaceHash:current.workspaceHash},preparation:current.view.preparation,
-            workspace:current.workspace.snapshot,customerLabel:current.view.customerLabel??null,evidence,review};
+            workspace:current.workspace.snapshot,customerLabel:current.view.customerLabel??null,evidence,review,
+            pdfCandidateEnabled:!!deps.standalonePdfConverter&&!!deps.standaloneArtifactStore};
         });
         res.json(result);
       }catch(error){reply(res,error);}

@@ -110,6 +110,10 @@
    })));
   }
  }
+ function derivativeRequest(key){
+  const full='assessment-derivative:'+caseId+':'+key;
+  let id=sessionStorage.getItem(full);if(!id){id=crypto.randomUUID();sessionStorage.setItem(full,id);}return id;
+ }
  function buildEditor(){
   editorBox.replaceChildren();editorOpen=true;editorDirty=false;
   const src=exact(),draft=current.workspace.draft,prep=current.preparation;
@@ -203,6 +207,24 @@
    await send('/review/record',command);editorDirty=false;await refresh();status.textContent='正式審査を保存しました。';
   })));
  }
+ function renderEvidenceBookControls(){
+  if(!current?.pdfCandidateEnabled||!current.review||!Object.keys(current.source).every(k=>current.review.source[k]===current.source[k]))return;
+  const old=current.review,box=section(artifactBox,'根拠資料集（Evidence Book・内部確認用）');
+  box.append(el('p','正式審査で使用した確認済み情報から、収録してよい内容だけを選択してください。原文は収録しません。顧客提出には別の承認が必要です。'));
+  const checks=current.evidence.filter(e=>['FACT','EVIDENCE'].includes(e.kind)).map(e=>{
+   const label=el('label'),check=el('input');check.type='checkbox';check.style.width='auto';check.style.display='inline-block';
+   label.append(check,document.createTextNode(' '+e.statement));box.append(label);return {check,reference:e.reference};
+  });
+  box.append(button('根拠資料集を生成',guarded(async()=>{
+   exact();if(editorDirty)throw Error('未保存の審査入力があります。');
+   const references=checks.filter(x=>x.check.checked).map(x=>x.reference);
+   if(!references.length||references.length>100)throw Error('収録する根拠を1～100件選択してください。');
+   if(!window.confirm('選択した確認済み情報の記述を根拠資料集に収録しますか？'))return;
+   const requestId=derivativeRequest(old.id+':book:'+references.map(r=>r.id+':'+r.version+':'+r.hash).join(','));
+   const result=await send('/artifacts/generate',{requestId,reviewId:old.id,reviewPayloadHash:old.payloadHash,format:'EVIDENCE_BOOK',references});
+   await renderArtifacts();status.textContent=result.status==='FINALIZED'?'根拠資料集を確定しました。':'結果確認が必要です。再送しても再アップロードしません。';
+  })));
+ }
  async function renderArtifacts(){
   artifactBox.replaceChildren();artifactBox.append(el('h4','確定済み成果物'));
   let result;try{result=await send('/artifacts/list',{});}catch(e){artifactBox.append(el('p','成果物一覧を取得できません：'+e.message));return;}
@@ -217,12 +239,21 @@
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     status.textContent='社内確認用ファイルを取得しました。';
    })));
+   if(current?.pdfCandidateEnabled&&a.format==='DOCX'&&a.status==='INTERNALLY_APPROVED'&&current.review?.id===a.reviewId&&current.review?.payloadHash===a.reviewPayloadHash)
+    row.append(button('承認済みWordからPDFを生成',guarded(async()=>{
+     exact();if(editorDirty)throw Error('未保存の審査入力があります。');
+     const requestId=derivativeRequest(a.reviewId+':pdf:'+a.artifactId+':'+a.version+':'+a.sha256);
+     const result=await send('/artifacts/generate',{requestId,reviewId:a.reviewId,reviewPayloadHash:a.reviewPayloadHash,format:'PDF',
+       source:{artifactId:a.artifactId,version:a.version,sha256:a.sha256}});
+     await renderArtifacts();status.textContent=result.status==='FINALIZED'?'PDFを確定しました。別途内部承認が必要です。':'結果確認が必要です。再送しても再アップロードしません。';
+    })));
    if(a.status==='INTERNAL_REVIEW')row.append(button('内部承認',guarded(async()=>{
     if(!window.confirm('成果物を確認し、内部承認しますか？ 顧客提出ではありません。'))return;
     await send('/artifacts/'+encodeURIComponent(a.artifactId)+'/approve-internal',{...expected,reviewId:a.reviewId,reviewPayloadHash:a.reviewPayloadHash,reason:null});
     await renderArtifacts();status.textContent='内部承認しました。顧客提出不可。';
    })));
   }
+  renderEvidenceBookControls();
  }
  window.addEventListener('assessment-workspace-saved',()=>{if(!loaded&&!busy)void refresh({discover:true}).catch(()=>{});else if(loaded)status.textContent='保存版が変わった場合は正式審査を再読込してください。';});
  window.addEventListener('beforeunload',e=>{if(editorDirty){e.preventDefault();e.returnValue='';}});
