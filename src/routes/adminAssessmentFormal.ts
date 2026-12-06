@@ -15,7 +15,8 @@ import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessme
 import {AssessmentStoredArtifactRepo} from '../services/assessmentStoredArtifactRepo';
 import {buildStandaloneReviewAuthority} from '../services/assessmentStandaloneArtifactBinding';
 import type {AssessmentArtifactStore} from '../services/assessmentArtifactStorage';
-import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema} from '../services/assessmentStandaloneArtifactWorkflow';
+import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema,assertStandaloneDerivativeCurrent} from '../services/assessmentStandaloneArtifactWorkflow';
+import type {AssessmentPdfConverter} from '../services/assessmentStandalonePdf';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const localRef=z.object({kind:z.literal('ASSESSMENT_VERIFIED_REFERENCE'),id:uuid,version:z.number().int().positive(),hash}).strict();
@@ -49,6 +50,8 @@ export function createAdminAssessmentFormalRouter(deps:{
   enableStandaloneReview?:boolean;
   /** Explicitly injected private store; isolated composition only until release gates. */
   standaloneArtifactStore?:AssessmentArtifactStore;
+  /** Explicit isolated converter only. PDF commands deny if unavailable. */
+  standalonePdfConverter?:AssessmentPdfConverter;
 }){
   const expectedOrigin=new URL(deps.expectedOrigin).origin;
   const router=Router();
@@ -190,7 +193,7 @@ export function createAdminAssessmentFormalRouter(deps:{
       const caseId=uuid.safeParse(req.params.caseId),body=standaloneGenerateCommandSchema.safeParse(req.body);
       if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_GENERATION_COMMAND'});return;}
       try{
-        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore},
+        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore,converter:deps.standalonePdfConverter},
           caseId.data,req.staffIdentity,body.data);
         res.status(result.status==='FINALIZED'?201:202).json(result);
       }catch(error){
@@ -213,6 +216,10 @@ export function createAdminAssessmentFormalRouter(deps:{
           const artifacts=new AssessmentStoredArtifactRepo(client,access,privateStore);
           await artifacts.assertStandaloneApprovalBinding(artifactId.data,review.reviewId,review.payloadHash);
           const current=await artifacts.forInternalApproval(caseId.data,artifactId.data);
+          const manifest=await client.query<{derivation_json:unknown}>(`SELECT derivation_json FROM public.paid_assessment_standalone_artifact_command_v1
+            WHERE case_id=$1 AND artifact_id=$2`,[caseId.data,artifactId.data]);
+          if(manifest.rows.length!==1)throw new TypeError('ASSESSMENT_DERIVATIVE_MANIFEST_MISSING');
+          await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json);
           const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
           const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
           if(!Number.isFinite(at.getTime()))throw new TypeError('ASSESSMENT_APPROVAL_CLOCK_INVALID');
