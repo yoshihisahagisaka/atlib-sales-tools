@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import type {AddressInfo} from 'node:net';
 import path from 'node:path';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,readFileSync} from 'node:fs';
+import {createIsolatedAssessmentPdfConverter} from './support/assessmentIsolatedPdfConverter';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import {chromium,type Page} from 'playwright';
@@ -22,6 +23,7 @@ import {createAssessmentModelCase} from './fixtures/assessmentModelCase';
 
 const connectionString=process.env.ASSESSMENT_FORMAL_PG_URL;
 const run=connectionString?test:test.skip;
+const livePdf=process.env.ASSESSMENT_FORMAL_LIVE_PDF==='1';
 const selectionId='99999999-9999-4999-8999-999999999999';
 const author={email:'author@example.test',subject:'assessment-ui-author'};
 const approver={email:'approver@example.test',subject:'assessment-ui-approver'};
@@ -66,13 +68,15 @@ run('existing consultant UI completes formal text evidence, review, immutable ar
       check(client,access);assert.deepEqual(expected,{selectionId,selectionVersion:1,workspaceVersion:1,workspaceHash});return {view,workspace:saved};
     },
   };
+  const converter=livePdf?await createIsolatedAssessmentPdfConverter():undefined;
+  const total=livePdf?4:2;
   const store=new IsolatedCreateOnlyStore(),pool=new Pool({connectionString:connectionString!}),auth=new StaffAuthService('isolated-acceptance-secret-at-least-32-bytes');
   const app=express();app.use(express.json({limit:'1mb'}));app.use(cookieParser());app.use(requireStaffAuth(auth));
   const server=app.listen(0,'127.0.0.1');if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
   const address=server.address() as AddressInfo,origin=`http://127.0.0.1:${address.port}`;
   app.use('/api/admin/it-management-kaizen/workspace',createAdminAssessmentWorkspaceRouter(preparation,{list:async()=>[]},drafts));
   app.use('/api/admin/it-management-kaizen/formal',createAdminAssessmentFormalRouter({pool,preparation,workspace,expectedOrigin:origin,
-    enableLocalTextEvidence:true,enableStandaloneReview:true,standaloneArtifactStore:store}));
+    enableLocalTextEvidence:true,enableStandaloneReview:true,standaloneArtifactStore:store,standalonePdfConverter:converter}));
   app.use(express.static(path.resolve(__dirname,'../public')));
   const browser=await chromium.launch({headless:true}),screens=path.resolve(process.env.ASSESSMENT_ACCEPTANCE_OUTPUT??'test-results/assessment-formal-ui');
   mkdirSync(screens,{recursive:true});
@@ -139,14 +143,37 @@ run('existing consultant UI completes formal text evidence, review, immutable ar
         await page.getByRole('heading',{name:'正式審査・成果物（社内限定）'}).waitFor();
         const approvals=page.getByRole('button',{name:'内部承認'});while(await approvals.count()){await approvals.first().click();await page.getByText(/内部承認しました/).waitFor();}
         assert.equal(await page.getByText(/内部承認済み/).count(),2);
+        if(livePdf){
+          // Switch to the author for generation. Conversion is of bytes
+          // generated in THIS run, never a previous fixed output.
+          await context.addCookies([{name:'staff_session',value:authorToken,url:origin,httpOnly:true,sameSite:'Lax'}]);
+          await page.reload();await page.locator('#workspace:not([hidden])').waitFor();await page.locator('button[data-stage="output"]').click();
+          await page.getByRole('button',{name:'承認済みWordからPDFを生成'}).click();
+          await page.getByText('PDFを確定しました。別途内部承認が必要です。',{exact:true}).waitFor({timeout:180000});
+          const book=page.getByRole('heading',{name:'根拠資料集（Evidence Book・内部確認用）'}).locator('..');
+          const checks=book.getByRole('checkbox');assert.equal(await checks.count(),12);
+          for(let i=0;i<await checks.count();i++)await checks.nth(i).check();
+          await book.getByRole('button',{name:'根拠資料集を生成'}).click();
+          await page.getByText('根拠資料集を確定しました。',{exact:true}).waitFor({timeout:180000});
+          assert.equal(store.objects.size,4);
+          await context.addCookies([{name:'staff_session',value:approverToken,url:origin,httpOnly:true,sameSite:'Lax'}]);
+          await page.reload();await page.locator('#workspace:not([hidden])').waitFor();await page.locator('button[data-stage="output"]').click();
+          await page.getByText(/PDF v1/).first().waitFor();
+          const derivedApprovals=page.getByRole('button',{name:'内部承認'});
+          assert.equal(await derivedApprovals.count(),2);
+          while(await derivedApprovals.count()){await derivedApprovals.first().click();await page.getByText(/内部承認しました/).waitFor();}
+          assert.equal(await page.getByText(/内部承認済み/).count(),4);
+        }
         const rows=page.locator('#formal-panel .work-source').filter({hasText:/内部承認済み/});
         for(let i=0;i<await rows.count();i++){
           const download=page.waitForEvent('download');await rows.nth(i).getByRole('button',{name:'社内ダウンロード'}).click();
           const item=await download,target=path.join(screens,`${viewport.width}-${i}-${item.suggestedFilename()}`);await item.saveAs(target);
+          const actual=createHash('sha256').update(readFileSync(target)).digest('hex');
+          assert.ok([...store.objects.values()].some(o=>o.location.sha256===actual),'download must equal a stored generation');
         }
         await page.screenshot({path:path.join(screens,`${viewport.width}-accepted.png`),fullPage:true});
       }else{
-        await page.getByText(/審査版 v1/).waitFor();assert.equal(await page.getByText(/内部承認済み/).count(),2);
+        await page.getByText(/審査版 v1/).waitFor();assert.equal(await page.getByText(/内部承認済み/).count(),total);
         await page.screenshot({path:path.join(screens,'390-accepted.png'),fullPage:true});
       }
       await context.close();
@@ -157,7 +184,7 @@ run('existing consultant UI completes formal text evidence, review, immutable ar
       const persisted=await client.query<{artifacts:string;approved:string}>(`SELECT
         (SELECT count(*)::text FROM public.paid_assessment_deliverable_artifact_v1) artifacts,
         (SELECT count(DISTINCT artifact_id)::text FROM public.paid_assessment_deliverable_review_event_v1 WHERE action='APPROVED_INTERNAL') approved`);
-      assert.deepEqual(persisted.rows[0],{artifacts:'2',approved:'2'});await client.query('ROLLBACK');
+      assert.deepEqual(persisted.rows[0],{artifacts:String(total),approved:String(total)});await client.query('ROLLBACK');
     }finally{client.release();}
   }finally{await browser.close();await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await pool.end();}
 });
