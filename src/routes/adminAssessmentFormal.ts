@@ -15,6 +15,7 @@ import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessme
 import {AssessmentStoredArtifactRepo} from '../services/assessmentStoredArtifactRepo';
 import {buildStandaloneReviewAuthority} from '../services/assessmentStandaloneArtifactBinding';
 import type {AssessmentArtifactStore} from '../services/assessmentArtifactStorage';
+import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema} from '../services/assessmentStandaloneArtifactWorkflow';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const localRef=z.object({kind:z.literal('ASSESSMENT_VERIFIED_REFERENCE'),id:uuid,version:z.number().int().positive(),hash}).strict();
@@ -161,6 +162,19 @@ export function createAdminAssessmentFormalRouter(deps:{
   }
   const privateStore=deps.standaloneArtifactStore;
   if(deps.enableStandaloneReview===true&&privateStore){
+    router.post('/:caseId/artifacts/generate',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),body=standaloneGenerateCommandSchema.safeParse(req.body);
+      if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_GENERATION_COMMAND'});return;}
+      try{
+        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore},
+          caseId.data,req.staffIdentity,body.data);
+        res.status(result.status==='FINALIZED'?201:202).json(result);
+      }catch(error){
+        if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_GENERATION_CONFLICT'});return;}
+        reply(res,error);
+      }
+    });
     router.post('/:caseId/artifacts/:artifactId/approve-internal',async(req,res)=>{
       if(!requestContext(req,res))return;
       const caseId=uuid.safeParse(req.params.caseId),artifactId=uuid.safeParse(req.params.artifactId);
