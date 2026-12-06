@@ -3,7 +3,9 @@
 -- production role names, grants, migration number or real customer data.
 CREATE TABLE public.paid_assessment_case_binding_v1(
   case_id UUID PRIMARY KEY REFERENCES public.it_management_diagnosis_case_v2(id) ON DELETE RESTRICT,
-  tenant_id UUID NOT NULL, organization_id UUID NOT NULL, service_id UUID NOT NULL, support_target_id UUID NOT NULL,
+  -- Optional Core mapping. The existing Sales Tools case is the local identity.
+  tenant_id UUID, organization_id UUID, service_id UUID, support_target_id UUID,
+  CHECK(num_nonnulls(tenant_id,organization_id,service_id,support_target_id) IN (0,4)),
   revision INTEGER NOT NULL CHECK(revision>0), active BOOLEAN NOT NULL DEFAULT false,
   approved_by TEXT NOT NULL CHECK(btrim(approved_by)<>''), approved_at TIMESTAMPTZ NOT NULL
 );
@@ -12,9 +14,9 @@ CREATE TABLE public.paid_assessment_case_assignment_v1(
   principal_id UUID NOT NULL,
   issuer TEXT NOT NULL CHECK(issuer='https://accounts.google.com'),
   subject TEXT NOT NULL CHECK(length(subject) BETWEEN 1 AND 255),
-  factact_actor_id UUID NOT NULL,
+  factact_actor_id UUID,
   permissions TEXT[] NOT NULL CHECK(cardinality(permissions)>0 AND
-    permissions <@ ARRAY['WORK_READ','WORK_WRITE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']::TEXT[] AND array_position(permissions,NULL) IS NULL),
+    permissions <@ ARRAY['WORK_READ','WORK_WRITE','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']::TEXT[] AND array_position(permissions,NULL) IS NULL),
   effective_from TIMESTAMPTZ NOT NULL, effective_until TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ, approved_by TEXT NOT NULL CHECK(btrim(approved_by)<>''), approved_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY(case_id,principal_id), UNIQUE(case_id,issuer,subject),
@@ -39,6 +41,41 @@ BEGIN
   PERFORM set_config('atlib.assessment_principal','',true);
   PERFORM set_config('atlib.assessment_mapping_revision','',true);
   PERFORM set_config('atlib.assessment_permission','',true);
+  PERFORM set_config('atlib.assessment_mode','',true);
+  SELECT * INTO b FROM public.paid_assessment_case_binding_v1 x WHERE x.case_id=p_case AND x.active AND x.tenant_id IS NOT NULL FOR SHARE;
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT * INTO a FROM public.paid_assessment_case_assignment_v1 x
+    WHERE x.case_id=p_case AND x.issuer=p_issuer AND x.subject=p_subject
+      AND x.factact_actor_id IS NOT NULL AND p_permission=ANY(x.permissions) AND x.effective_from<=clock_timestamp()
+      AND (x.effective_until IS NULL OR x.effective_until>clock_timestamp()) AND x.revoked_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN RETURN; END IF;
+  PERFORM set_config('atlib.assessment_case',b.case_id::TEXT,true);
+  PERFORM set_config('atlib.assessment_principal',a.principal_id::TEXT,true);
+  PERFORM set_config('atlib.assessment_mapping_revision',b.revision::TEXT,true);
+  PERFORM set_config('atlib.assessment_permission',p_permission,true);
+  PERFORM set_config('atlib.assessment_mode','CORE',true);
+  RETURN QUERY SELECT b.case_id,b.tenant_id,b.organization_id,b.service_id,b.support_target_id,b.revision,a.principal_id,a.factact_actor_id;
+END $$;
+REVOKE ALL ON FUNCTION public.resolve_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC;
+-- No shared table policy or grant in this candidate. Storage FORCE RLS remains
+-- default-deny. Add full table policies and role bindings only after real
+-- preparation/handoff and artifact/event operation integration tests.
+
+-- Standalone authorization is explicit and independent of Core mapping.
+-- Separate entry point; a denied Core request must not fall back here.
+CREATE FUNCTION public.resolve_local_paid_assessment_case_access(
+  p_case UUID,p_issuer TEXT,p_subject TEXT,p_permission TEXT)
+RETURNS TABLE(case_id UUID,tenant_id UUID,organization_id UUID,service_id UUID,support_target_id UUID,
+  mapping_revision INTEGER,principal_id UUID,factact_actor_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE b public.paid_assessment_case_binding_v1%ROWTYPE;
+        a public.paid_assessment_case_assignment_v1%ROWTYPE;
+BEGIN
+  PERFORM set_config('atlib.assessment_case','',true);
+  PERFORM set_config('atlib.assessment_principal','',true);
+  PERFORM set_config('atlib.assessment_mapping_revision','',true);
+  PERFORM set_config('atlib.assessment_permission','',true);
+  PERFORM set_config('atlib.assessment_mode','',true);
   SELECT * INTO b FROM public.paid_assessment_case_binding_v1 x WHERE x.case_id=p_case AND x.active FOR SHARE;
   IF NOT FOUND THEN RETURN; END IF;
   SELECT * INTO a FROM public.paid_assessment_case_assignment_v1 x
@@ -50,9 +87,7 @@ BEGIN
   PERFORM set_config('atlib.assessment_principal',a.principal_id::TEXT,true);
   PERFORM set_config('atlib.assessment_mapping_revision',b.revision::TEXT,true);
   PERFORM set_config('atlib.assessment_permission',p_permission,true);
-  RETURN QUERY SELECT b.case_id,b.tenant_id,b.organization_id,b.service_id,b.support_target_id,b.revision,a.principal_id,a.factact_actor_id;
+  PERFORM set_config('atlib.assessment_mode','LOCAL',true);
+  RETURN QUERY SELECT b.case_id,NULL::UUID,NULL::UUID,NULL::UUID,NULL::UUID,b.revision,a.principal_id,NULL::UUID;
 END $$;
-REVOKE ALL ON FUNCTION public.resolve_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC;
--- No shared table policy or grant in this candidate. Storage FORCE RLS remains
--- default-deny. Add full table policies and role bindings only after real
--- preparation/handoff and artifact/event operation integration tests.
+REVOKE ALL ON FUNCTION public.resolve_local_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC;

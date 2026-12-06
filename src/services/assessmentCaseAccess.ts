@@ -1,17 +1,26 @@
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import type {StaffVerifiedIdentity} from './staffAuthService';
-export const assessmentPermissionSchema=z.enum(['WORK_READ','WORK_WRITE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']);
+export const assessmentPermissionSchema=z.enum(['WORK_READ','WORK_WRITE','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']);
 export type AssessmentPermission=z.infer<typeof assessmentPermissionSchema>;
 const uuid=z.string().uuid();
 const rowSchema=z.object({case_id:uuid,tenant_id:uuid,organization_id:uuid,service_id:uuid,support_target_id:uuid,
   mapping_revision:z.number().int().positive(),principal_id:uuid,factact_actor_id:uuid}).strict();
-export type AssessmentCaseAccess=Readonly<z.infer<typeof rowSchema>&{permission:AssessmentPermission}>;
+const localRowSchema=z.object({case_id:uuid,tenant_id:z.null(),organization_id:z.null(),service_id:z.null(),support_target_id:z.null(),
+  mapping_revision:z.number().int().positive(),principal_id:uuid,factact_actor_id:z.null()}).strict();
+type CoreAssessmentCaseAccess=Readonly<z.infer<typeof rowSchema>&{permission:AssessmentPermission}>;
+export type LocalAssessmentCaseAccess=Readonly<z.infer<typeof localRowSchema>&{permission:AssessmentPermission}>;
+export type AssessmentCaseAccess=CoreAssessmentCaseAccess|LocalAssessmentCaseAccess;
 // A transaction-scoped server capability, not a serializable request credential.
 const activeAccess=new WeakMap<AssessmentCaseAccess,PoolClient>();
 export function assertAssessmentCaseAccess(client:PoolClient,access:AssessmentCaseAccess,permission:AssessmentPermission):void{
   if(activeAccess.get(access)!==client||access.permission!==permission)
     throw new AssessmentCaseAccessError('ASSESSMENT_OPERATION_ACCESS_DENIED');
+}
+export function assertLocalAssessmentCaseAccess(client:PoolClient,access:AssessmentCaseAccess,permission:AssessmentPermission):asserts access is LocalAssessmentCaseAccess{
+  assertAssessmentCaseAccess(client,access,permission);
+  if(access.tenant_id!==null||access.factact_actor_id!==null)
+    throw new AssessmentCaseAccessError('ASSESSMENT_LOCAL_AUTHORITY_REQUIRED');
 }
 export class AssessmentCaseAccessError extends Error{
   constructor(readonly code:string){super(code);this.name='AssessmentCaseAccessError';}
@@ -23,6 +32,23 @@ export class AssessmentCaseAccessError extends Error{
  */
 export async function withAssessmentCaseAccess<T>(pool:Pick<Pool,'connect'>,caseId:string,
   identity:StaffVerifiedIdentity|undefined,permission:AssessmentPermission,
+  work:(client:PoolClient,access:CoreAssessmentCaseAccess)=>Promise<T>):Promise<T>{
+  return runAssessmentCaseAccess(pool,caseId,identity,permission,'CORE',(client,access)=>{
+    if(access.tenant_id===null)throw new AssessmentCaseAccessError('ASSESSMENT_CORE_AUTHORITY_REQUIRED');
+    return work(client,access);
+  });
+}
+/** Explicit standalone mode, not fallback on a failed Core authorization. */
+export async function withLocalAssessmentCaseAccess<T>(pool:Pick<Pool,'connect'>,caseId:string,
+  identity:StaffVerifiedIdentity|undefined,permission:AssessmentPermission,
+  work:(client:PoolClient,access:LocalAssessmentCaseAccess)=>Promise<T>):Promise<T>{
+  return runAssessmentCaseAccess(pool,caseId,identity,permission,'LOCAL',(client,access)=>{
+    assertLocalAssessmentCaseAccess(client,access,permission);
+    return work(client,access);
+  });
+}
+async function runAssessmentCaseAccess<T>(pool:Pick<Pool,'connect'>,caseId:string,
+  identity:StaffVerifiedIdentity|undefined,permission:AssessmentPermission,mode:'CORE'|'LOCAL',
   work:(client:PoolClient,access:AssessmentCaseAccess)=>Promise<T>):Promise<T>{
   if(!identity||identity.issuer!=='https://accounts.google.com'||typeof identity.subject!=='string'||!identity.subject.trim()||identity.subject.length>255)
     throw new AssessmentCaseAccessError('ASSESSMENT_VERIFIED_IDENTITY_REQUIRED');
@@ -32,9 +58,10 @@ export async function withAssessmentCaseAccess<T>(pool:Pick<Pool,'connect'>,case
   const client=await pool.connect();
   let access:AssessmentCaseAccess|undefined;
   async function resolve(){
-    const result=await client.query('SELECT * FROM public.resolve_paid_assessment_case_access($1::uuid,$2,$3,$4)',[id,issuer,subject,operation]);
+    const statement=mode==='LOCAL'?'SELECT * FROM public.resolve_local_paid_assessment_case_access($1::uuid,$2,$3,$4)':'SELECT * FROM public.resolve_paid_assessment_case_access($1::uuid,$2,$3,$4)';
+    const result=await client.query(statement,[id,issuer,subject,operation]);
     if(result.rows.length!==1)throw new AssessmentCaseAccessError('ASSESSMENT_CASE_ACCESS_DENIED');
-    const row=rowSchema.parse(result.rows[0]);
+    const row=mode==='LOCAL'?localRowSchema.parse(result.rows[0]):rowSchema.parse(result.rows[0]);
     if(row.case_id!==id)throw new AssessmentCaseAccessError('ASSESSMENT_CASE_ACCESS_DENIED');
     return row;
   }

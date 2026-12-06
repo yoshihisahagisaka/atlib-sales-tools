@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {Pool,PoolClient} from 'pg';
 import {StaffAuthService} from '../src/services/staffAuthService';
-import {withAssessmentCaseAccess,assertAssessmentCaseAccess,type AssessmentCaseAccess} from '../src/services/assessmentCaseAccess';
+import {withAssessmentCaseAccess,withLocalAssessmentCaseAccess,assertLocalAssessmentCaseAccess,assertAssessmentCaseAccess,type AssessmentCaseAccess} from '../src/services/assessmentCaseAccess';
 import {AssessmentStoredArtifactRepo} from '../src/services/assessmentStoredArtifactRepo';
 import type {AssessmentArtifactStore} from '../src/services/assessmentArtifactStorage';
 import type {DeliverableArtifact,DeliverableReviewAuthority} from '../src/domain/paidAssessmentDeliverableReview';
@@ -60,4 +60,19 @@ test('authority expiry or scope change at final check rolls back; no stale succe
     await assert.rejects(withAssessmentCaseAccess(pool,id,identity,'WORK_READ',async()=> 'not committed'),/CASE_ACCESS_DENIED|CASE_AUTHORITY_CHANGED/);
     assert.equal(reads,2);assert.equal(log.includes('COMMIT'),false);assert.deepEqual(log.slice(-2),['ROLLBACK','RELEASE']);
   }
+});
+
+test('standalone case authority requires explicit local entry point and no fabricated Core IDs',async()=>{
+  const local={...row,tenant_id:null,organization_id:null,service_id:null,support_target_id:null,factact_actor_id:null};
+  const log:string[]=[];
+  const client={query:async(sql:string)=>{log.push(sql);return {rows:sql.startsWith('SELECT')?[local]:[]};},release:()=>{}} as unknown as PoolClient;
+  const pool={connect:async()=>client} as unknown as Pick<Pool,'connect'>;
+  await withLocalAssessmentCaseAccess(pool,id,identity,'EVIDENCE_CONFIRM',async(c,a)=>{
+    assertLocalAssessmentCaseAccess(c,a,'EVIDENCE_CONFIRM');assert.equal(a.tenant_id,null);
+  });
+  assert.equal(log.filter(x=>x.includes('resolve_local_paid_assessment_case_access')).length,2);
+  let called=false;
+  await assert.rejects(withAssessmentCaseAccess(pool,id,identity,'WORK_READ',async()=>{called=true;}));
+  assert.equal(called,false);
+  assert.equal(log.filter(x=>x.includes('resolve_local_paid_assessment_case_access')).length,2);
 });
