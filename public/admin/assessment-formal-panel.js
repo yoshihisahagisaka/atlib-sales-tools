@@ -71,19 +71,27 @@
   for(const e of current.evidence){
    const row=section(evidenceBox,e.kind==='FACT'?'確認済み事実':e.kind==='EVIDENCE'?'確認済み根拠':e.kind==='UNKNOWN'?'未確認':'観察記録');
    row.append(el('p',e.statement));
-   if(e.kind==='OBSERVATION')for(const [value,label] of [['FACT','事実として確認'],['EVIDENCE','根拠として確認']]){
-    row.append(button(label,guarded(async()=>{
-     exact();if(editorDirty)throw Error('先に審査入力を保存または破棄してください。');
-     if(!window.confirm('原文を確認し、この内容を'+label+'しますか？'))return;
-     await send('/evidence/confirm',{reference:e.reference,kind:value});await refresh();
-    })));
+   if(e.kind==='OBSERVATION'){
+    const originalBox=el('div'),confirmActions=el('div');confirmActions.className='work-actions';confirmActions.hidden=true;
+    row.append(button('原文を確認',guarded(async()=>{
+     exact();const data=await send('/evidence/original',{reference:e.reference});
+     if(data.result.statement!==e.statement)throw Error('確認対象が変更されました。再読込してください。');
+     const original=el('p',data.result.original);original.style.whiteSpace='pre-wrap';originalBox.replaceChildren(original);confirmActions.hidden=false;
+     status.textContent='原文と確認対象を照合してください。';
+    })),originalBox,confirmActions);
+    for(const [value,label] of [['FACT','事実として確認'],['EVIDENCE','根拠として確認']]){
+     confirmActions.append(button(label,guarded(async()=>{
+      exact();if(editorDirty)throw Error('先に審査入力を保存または破棄してください。');
+      if(!window.confirm('原文を照合し、この内容を'+label+'しますか？'))return;
+      await send('/evidence/confirm',{reference:e.reference,kind:value});await refresh();
+     })));
+    }
    }
   }
  }
  function renderReview(){
   reviewBox.replaceChildren();reviewBox.append(el('h4','保存済み審査'));
   const old=current.review;
-  const ready=old&&JSON.stringify(old.source)===JSON.stringify(current.source); // server will independently verify
   const same=old&&Object.keys(current.source).every(k=>old.source[k]===current.source[k]);
   reviewBox.append(el('p',same?'審査版 v'+old.revision+'（内部審査・未納品）':'現在の保存版に対応する審査を作成してください。'));
   reviewBox.append(button('正式審査を入力',guarded(async()=>{

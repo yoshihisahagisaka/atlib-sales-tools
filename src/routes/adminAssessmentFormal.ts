@@ -138,6 +138,7 @@ export function createAdminAssessmentFormalRouter(deps:{
       const source=await sources.recordOriginal({kind:input.sourceKind,text:input.text});
       return repo.record({kind:input.kind,statement:input.statement,source});
     }));
+    router.post('/:caseId/evidence/original',evidenceCommand(z.object({reference:localRef}).strict(),'EVIDENCE_CONFIRM',(repo,_sources,input)=>repo.originalForConfirmation(input.reference)));
     router.post('/:caseId/evidence/confirm',evidenceCommand(confirmEvidence,'EVIDENCE_CONFIRM',(repo,_sources,input)=>repo.confirm(input.reference,input.kind)));
     router.post('/:caseId/evidence/revoke',evidenceCommand(revokeEvidence,'EVIDENCE_REVOKE',async(repo,_sources,input)=>{await repo.revoke(input.reference,input.reason);return {revoked:true};}));
   }
