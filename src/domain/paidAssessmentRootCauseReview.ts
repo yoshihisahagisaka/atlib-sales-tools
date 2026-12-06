@@ -1,3 +1,4 @@
+import {isVerifiedPreparationSource} from './paidAssessmentPreparation';
 import type { GapReviewResult, GapReviewState } from './paidAssessmentGapReview';
 import type { PreparationSourceRef } from './paidAssessmentPreparation';
 
@@ -39,6 +40,7 @@ const sourceKinds = new Set<PreparationSourceRef['kind']>([
   'MANAGEMENT_FEEDBACK',
   'CUSTOMER_STATEMENT',
   'CORE_VERIFIED_REFERENCE',
+  'ASSESSMENT_VERIFIED_REFERENCE',
 ]);
 const relations = new Set<RootCauseEvidenceRef['relation']>(['SUPPORTS', 'CONTRADICTS']);
 const verificationStates = new Set<RootCauseEvidenceRef['verification']>([
@@ -57,6 +59,7 @@ function requireNonblank(value: unknown, field: string): asserts value is string
 function validateSource(source: PreparationSourceRef, field: string): void {
   if (!source || typeof source !== 'object') throw new TypeError(`${field} must be an object`);
   if (!sourceKinds.has(source.kind)) throw new TypeError(`${field}.kind is invalid`);
+  if(source.kind==='ASSESSMENT_VERIFIED_REFERENCE'&&(typeof source.hash!=='string'||!/^[0-9a-f]{64}$/.test(source.hash)))throw new TypeError('Assessment source hash required');
   requireNonblank(source.id, `${field}.id`);
   if (!Number.isInteger(source.version) || source.version <= 0) {
     throw new TypeError(`${field}.version must be a positive integer`);
@@ -153,7 +156,7 @@ export function reviewPaidAssessmentRootCauses(
       }
       if (
         evidence.verification === 'VERIFIED_REFERENCE'
-        && evidence.source.kind !== 'CORE_VERIFIED_REFERENCE'
+        && !isVerifiedPreparationSource(evidence.source)
       ) {
         throw new TypeError('VERIFIED_REFERENCE evidence requires a CORE_VERIFIED_REFERENCE source');
       }

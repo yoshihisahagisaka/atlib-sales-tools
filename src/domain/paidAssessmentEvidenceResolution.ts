@@ -99,6 +99,7 @@ export async function buildAuthorizedAssessmentPresentation(
   const refs=new Map<string,AssessmentTypedReference>();
   const exactFacts:Array<{reference:AssessmentTypedReference;statement:string}>=[];
   function collect(s:PreparationSourceRef,statement?:string){
+    if(s.kind==='ASSESSMENT_VERIFIED_REFERENCE')stop('ASSESSMENT_LOCAL_REFERENCE_REQUIRES_LOCAL_AUTHORITY');
     if(s.kind!=='CORE_VERIFIED_REFERENCE')return;
     if(!s.hash)stop('FACTACT_REFERENCE_HASH_REQUIRED');
     const ref=bindings.get(JSON.stringify([s.id,s.version,s.hash]));
