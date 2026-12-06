@@ -78,7 +78,9 @@ run('existing consultant UI completes formal text evidence, review, immutable ar
   app.use('/api/admin/it-management-kaizen/formal',createAdminAssessmentFormalRouter({pool,preparation,workspace,expectedOrigin:origin,
     enableLocalTextEvidence:true,enableStandaloneReview:true,standaloneArtifactStore:store,standalonePdfConverter:converter}));
   app.use(express.static(path.resolve(__dirname,'../public')));
-  const browser=await chromium.launch({headless:true}),screens=path.resolve(process.env.ASSESSMENT_ACCEPTANCE_OUTPUT??'test-results/assessment-formal-ui');
+  const playwrightEndpoint=process.env.ASSESSMENT_PLAYWRIGHT_WS_ENDPOINT;
+  const browser=playwrightEndpoint?await chromium.connect(playwrightEndpoint):await chromium.launch({headless:true}),
+    screens=path.resolve(process.env.ASSESSMENT_ACCEPTANCE_OUTPUT??'test-results/assessment-formal-ui');
   mkdirSync(screens,{recursive:true});
   try{
     for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
@@ -174,6 +176,13 @@ run('existing consultant UI completes formal text evidence, review, immutable ar
         await page.screenshot({path:path.join(screens,`${viewport.width}-accepted.png`),fullPage:true});
       }else{
         await page.getByText(/審査版 v1/).waitFor();assert.equal(await page.getByText(/内部承認済み/).count(),total);
+        const mobileRows=page.getByRole('heading',{name:/^(DOCX|PPTX|PDF|EVIDENCE_BOOK) v\d/}).locator('..');
+        for(let i=0;i<await mobileRows.count();i++){
+          const download=page.waitForEvent('download');await mobileRows.nth(i).getByRole('button').first().click();
+          const item=await download,target=path.join(screens,`390-${i}-${item.suggestedFilename()}`);await item.saveAs(target);
+          const actual=createHash('sha256').update(readFileSync(target)).digest('hex');
+          assert.ok([...store.objects.values()].some(o=>o.location.sha256===actual),'mobile download must equal a stored generation');
+        }
         await page.screenshot({path:path.join(screens,'390-accepted.png'),fullPage:true});
       }
       await context.close();
