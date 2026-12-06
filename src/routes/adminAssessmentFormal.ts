@@ -12,6 +12,9 @@ import {AssessmentStandaloneReviewRepo} from '../services/assessmentStandaloneRe
 import {standaloneReviewCommandSchema,standaloneReviewInput} from '../domain/paidAssessmentStandaloneReviewCommand';
 import {renderPaidAssessmentWordDraft} from '../services/paidAssessmentWordDraft';
 import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessmentExecutiveSlidesDraft';
+import {AssessmentStoredArtifactRepo} from '../services/assessmentStoredArtifactRepo';
+import {buildStandaloneReviewAuthority} from '../services/assessmentStandaloneArtifactBinding';
+import type {AssessmentArtifactStore} from '../services/assessmentArtifactStorage';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const localRef=z.object({kind:z.literal('ASSESSMENT_VERIFIED_REFERENCE'),id:uuid,version:z.number().int().positive(),hash}).strict();
@@ -43,6 +46,8 @@ export function createAdminAssessmentFormalRouter(deps:{
   enableLocalTextEvidence?:boolean;
   /** Isolated formal text workflow; no customer release or production mount. */
   enableStandaloneReview?:boolean;
+  /** Explicitly injected private store; isolated composition only until release gates. */
+  standaloneArtifactStore?:AssessmentArtifactStore;
 }){
   const expectedOrigin=new URL(deps.expectedOrigin).origin;
   const router=Router();
@@ -150,6 +155,60 @@ export function createAdminAssessmentFormalRouter(deps:{
           .set('X-Content-Type-Options','nosniff').set('X-Assessment-Output-Status','INTERNAL_REVIEW_DRAFT').send(output.bytes);
       }catch(error){
         if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_PREVIEW_CONFLICT'});return;}
+        reply(res,error);
+      }
+    });
+  }
+  const privateStore=deps.standaloneArtifactStore;
+  if(deps.enableStandaloneReview===true&&privateStore){
+    router.post('/:caseId/artifacts/:artifactId/approve-internal',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),artifactId=uuid.safeParse(req.params.artifactId);
+      const body=z.object({reviewId:uuid,reviewPayloadHash:hash,expectedVersion:z.number().int().positive(),
+        expectedArtifactSha256:hash,reason:z.string().trim().min(1).max(2000).nullable()}).strict().safeParse(req.body);
+      if(!caseId.success||!artifactId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_APPROVAL_COMMAND'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_APPROVE_INTERNAL',async(client,access)=>{
+          // Source locks precede artifact review event lock. No client-supplied
+          // actor, approval flag, bytes or current authority.
+          const reviews=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,new AssessmentLocalTextSourceRepo(client,access));
+          const review=await reviews.readForArtifact({id:body.data.reviewId,payloadHash:body.data.reviewPayloadHash});
+          const artifacts=new AssessmentStoredArtifactRepo(client,access,privateStore);
+          const current=await artifacts.forInternalApproval(caseId.data,artifactId.data);
+          const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
+          const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
+          if(!Number.isFinite(at.getTime()))throw new TypeError('ASSESSMENT_APPROVAL_CLOCK_INVALID');
+          const authority=buildStandaloneReviewAuthority({artifact:current.artifact,review,authenticatedActor:access.principal_id,
+            serverAt:at.toISOString(),permissions:[access.permission]});
+          const approved=await artifacts.review(caseId.data,artifactId.data,{action:'APPROVE_INTERNAL',reason:body.data.reason,
+            expectedVersion:body.data.expectedVersion,expectedArtifactSha256:body.data.expectedArtifactSha256},authority);
+          return {artifactId:approved.artifact.artifactId,version:approved.artifact.version,status:approved.artifact.status,customerReleaseAllowed:false};
+        });
+        res.json(result);
+      }catch(error){
+        if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_APPROVAL_CONFLICT'});return;}
+        reply(res,error);
+      }
+    });
+    router.post('/:caseId/artifacts/:artifactId/download-internal',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),artifactId=uuid.safeParse(req.params.artifactId);
+      const body=z.object({expectedVersion:z.number().int().positive(),expectedArtifactSha256:hash}).strict().safeParse(req.body);
+      if(!caseId.success||!artifactId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_DOWNLOAD_COMMAND'});return;}
+      try{
+        const output=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_READ',async(client,access)=>{
+          const current=await new AssessmentStoredArtifactRepo(client,access,privateStore).latest(caseId.data,artifactId.data);
+          const artifact=current.artifact;
+          if(artifact.version!==body.data.expectedVersion||artifact.artifactSha256!==body.data.expectedArtifactSha256)
+            throw new TypeError('ASSESSMENT_DOWNLOAD_VERSION_CONFLICT');
+          const bytes=await privateStore.read({caseId:artifact.caseId,artifactId:artifact.artifactId,version:artifact.version,format:artifact.format},current.location);
+          return {artifact,bytes};
+        });
+        const ext={DOCX:'docx',PPTX:'pptx',PDF:'pdf',EVIDENCE_BOOK:'pdf'}[output.artifact.format];
+        res.set('Content-Type','application/octet-stream').set('Content-Disposition','attachment; filename="assessment-internal-'+output.artifact.artifactId+'.'+ext+'"')
+          .set('X-Content-Type-Options','nosniff').set('X-Assessment-Output-Status','INTERNAL_ONLY').send(output.bytes);
+      }catch(error){
+        if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_DOWNLOAD_CONFLICT'});return;}
         reply(res,error);
       }
     });

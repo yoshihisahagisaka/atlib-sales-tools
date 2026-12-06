@@ -37,6 +37,12 @@ export class AssessmentStoredArtifactRepo{
     assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_READ');
     return this.load(caseId,artifactId);
   }
+  /** Only the active approval transaction may obtain the exact stored
+   * artifact for re-resolving its review authority; not a public read grant. */
+  async forInternalApproval(caseId:string,artifactId:string):Promise<StoredAssessmentArtifact>{
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_APPROVE_INTERNAL');
+    return this.load(caseId,artifactId);
+  }
   private async load(caseId:string,artifactId:string):Promise<StoredAssessmentArtifact>{
     this.checkCase(caseId);uuid.parse(artifactId);
     const rows=await this.client.query<Row>(`SELECT ${artifactColumns}
