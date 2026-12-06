@@ -306,3 +306,36 @@ Required rerun after operator reauthentication: use the existing fixed PG16 and 
 - The PG16 result validates the real persistence, authority, RLS and idempotency ledger boundaries; it does not substitute for browser/router, actual object storage, malware scanner, DOCX-derived PDF, Evidence Book, Microsoft Office, or distinct-user download acceptance.
 - `docs/assessment-standalone-service-infrastructure-proposal-20261206.md` defines the concrete private-bucket, IAM, scanner, migration/runtime, retention, legal-hold, customer-release, cost and approval candidate without provisioning it.
 - Security Gate remains NO-GO. FACTACT remains deferred to Phase 2. Production/shared migration, migration numbering, bucket/IAM/scanner construction, registry publication, deployment, merge and customer submission remain prohibited.
+
+## Existing UI formal acceptance checkpoint - 2026-12-06
+
+### Fixed input and correction
+
+- Starting commit `5d2c430d88f34da93d24734a6a056b1639f6c84e` and tree `925acc1693a808dc7083e2cb84a95c3fd3a9fcee` matched exactly.
+- The existing consultant `assessment-workspace.html` and the newly connected formal panel were used; no replacement UI or mock formal API was built.
+- Actual browser acceptance found one domain-contract mismatch: scenario years without a newly scheduled ACT sent an empty `activities` array. The panel now displays scheduled option titles and requires an explicit human-entered activity when none exists. It never fabricates an activity.
+
+### Isolated PG16 and browser acceptance
+
+- Reused fixed PostgreSQL 16 image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` and fixed Playwright environment on `atlib-test-runner`.
+- The formal router was mounted only in a disposable Express process. The database used separate Migration Owner and NOSUPERUSER/NOBYPASSRLS Runtime roles, FORCE RLS, exact operation assignments and the approved candidate SQL dependency order.
+- An actual signed HttpOnly staff session drove the existing UI through saved workspace load, nine fact observations and three budget evidences, original-text display and human confirmation, structured review save, DOCX/PPTX generation, page reload, same-author approval rejection, second-person internal approval, authorized download and SHA256 comparison.
+- Both desktop `1440x1000` and mobile `390x844` completed. Japanese text and approved artifact rows remained visible without observed missing glyphs or horizontal clipping. Result: `ASSESSMENT_STANDALONE_UI_E2E_PASS` (1 PASS / 0 FAIL / 0 SKIP).
+- A manifest with a review ID/hash not matching the stored review was rejected under a real approver capability. The happy path was exercised through the UI; the direct repository call was used only for this negative integrity assertion.
+- The Preparation/Workspace read side used the explicit synthetic nine-option/three-scenario model fixture. Formal evidence, review, reservation, artifact, event manifest and authority paths used the actual restricted PostgreSQL repositories. Artifact bytes used the isolated create-only store, not GCS; this is not claimed as object-storage acceptance.
+
+### Evidence and regression
+
+- Desktop screenshot: SHA256 `2c5ca4047b0a7387799ccb49d987a0db76b52e045dcc6481e98711a2071a2ef5`.
+- Mobile screenshot: SHA256 `3240a126b8dc0d18d12665db01520bde044d3fde05ca4ccd9dfbbc6fe9e1c907`.
+- Downloaded DOCX: 20,975 bytes, SHA256 `4532879067339535a694b15e4e75bfff800bf63d4c0937fc36ceacdcc2d54730`.
+- Downloaded PPTX: 391,352 bytes, SHA256 `2e14102be738c457c35a6fd1aed1d6ec2473548da53b9b6a9eb72d19181d4469`.
+- Node.js `v24.18.0`; TypeScript build PASS; focused formal source/repository/review/artifact suite 17 PASS / 0 FAIL / 0 SKIP.
+- Full non-browser regression: 686 total / 673 PASS / 4 baseline FAIL / 9 opt-in or external-environment SKIP. The unchanged failures remain two `currentDesignV1.golden.test.ts` and two `freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts`; no new failure is attributable to this checkpoint.
+- Production dependency audit: 0 vulnerabilities (`npm audit --omit=dev`). This does not clear the container Security Gate.
+
+### Remaining service gates
+
+- Read-only GCP inventory confirmed no Assessment-specific bucket or service account. No bucket, IAM role, scanner, migration number, deployment or production router mount was created.
+- DOCX-derived delivery PDF, Evidence Book, actual private GCS generation/readback, real malware-scanner verdict and new Microsoft Office all-page acceptance were not completed by this checkpoint. Existing accepted Office renderer evidence is unchanged and is not relabelled as a new run.
+- Security Gate remains NO-GO. Customer release remains fail-closed. FACTACT remains Phase 2 under git_KAIZEN #206.

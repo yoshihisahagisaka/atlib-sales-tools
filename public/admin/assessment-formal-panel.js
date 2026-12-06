@@ -154,7 +154,9 @@
    const risks=text(node,'リスク（1行1件）'),assumptions=text(node,'残る前提（1行1件）');
    const years=a.years.map((y,i)=>{
     const box=section(node,(i+1)+'年目：'+y.theme);
-    return {saved:y,purpose:text(box,'年度の目的'),verification:text(box,'到達状態の確認方法'),prerequisites:text(box,'実現条件（1行1件）'),risks:text(box,'年度のリスク（1行1件）'),questions:text(box,'残る確認事項（1行1件）')};
+    const planned=s.allocations.map(a=>draft.options.find(o=>o.id===a.optionId)).filter(o=>o&&({'EARLY':1,'YEAR_1':1,'YEAR_2':2,'YEAR_3':3}[o.timing]===i+1)).map(o=>o.text.title);
+    return {saved:y,purpose:text(box,'年度の目的'),activities:text(box,'主な取組（1行1件）',planned.join('\n')),
+     verification:text(box,'到達状態の確認方法'),prerequisites:text(box,'実現条件（1行1件）'),risks:text(box,'年度のリスク（1行1件）'),questions:text(box,'残る確認事項（1行1件）')};
    });
    return {s,a,budget,budgetNote,risks,assumptions,years};
   });
@@ -185,7 +187,7 @@
    const scenarioInputs=scenarios.map(s=>({scenarioId:s.s.id,managementPriority:{statement:s.a.priority,source:future.source},rationale:s.a.rationale,
     expectedDirection:s.a.expectedDirection,tradeoffs:[s.a.tradeoffs].filter(Boolean),risks:lines(s.risks.value),assumptions:lines(s.assumptions.value),
     years:s.years.map((y,i)=>({title:y.saved.theme,purpose:required(y.purpose,'年度の目的'),
-     activities:s.s.allocations.map(a=>draft.options.find(o=>o.id===a.optionId)).filter(o=>o&&({'EARLY':1,'YEAR_1':1,'YEAR_2':2,'YEAR_3':3}[o.timing]===i+1)).map(o=>o.text.title),
+     activities:(()=>{const values=lines(y.activities.value);if(!values.length)required(y.activities,'主な取組');return values;})(),
      expectedChange:y.saved.expectedState,verificationApproach:required(y.verification,'確認方法'),prerequisites:lines(y.prerequisites.value),risks:lines(y.risks.value),
      reassessmentTrigger:y.saved.reassessment,openQuestions:lines(y.questions.value)})),
     budgetReview:{source:s.budget().reference,note:required(s.budgetNote,'算定条件')}}));
