@@ -24,3 +24,20 @@ test('original text preserves exact bytes, server computes SHA; wrong case or al
  stored!.source_bytes=Buffer.from('altered');
  await assert.rejects(run('EVIDENCE_REVIEW',r=>r.readOriginal(id,ref)),/SOURCE_MISMATCH/);
 });
+
+test('blank and UTF-8 byte overflow are rejected before INSERT',async()=>{
+ let inserts=0;
+ const client={query:async(sql:string)=>{
+   if(sql.includes('resolve_local_paid_assessment_case_access'))return {rows:[row]};
+   if(sql.startsWith('INSERT'))inserts++;
+   return {rows:[]};
+ },release:()=>{}} as unknown as PoolClient;
+ const pool={connect:async()=>client} as unknown as Pick<Pool,'connect'>;
+ const record=(text:string)=>withLocalAssessmentCaseAccess(pool,id,identity,'EVIDENCE_RECORD',(c,a)=>
+   new AssessmentLocalTextSourceRepo(c,a).recordOriginal({kind:'SYSTEM_OBSERVATION',text}));
+ await assert.rejects(record(' \r\n\t '),/ASSESSMENT_LOCAL_TEXT_SIZE_OR_ENCODING_INVALID/);
+ // 30,000 UTF-16 code units pass the schema length guard but exceed 64 KiB as UTF-8.
+ await assert.rejects(record('界'.repeat(30_000)),/ASSESSMENT_LOCAL_TEXT_SIZE_OR_ENCODING_INVALID/);
+ await assert.rejects(record('x'.repeat(65_537)));
+ assert.equal(inserts,0);
+});

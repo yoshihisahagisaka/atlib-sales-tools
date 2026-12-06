@@ -193,3 +193,36 @@ Required rerun after operator reauthentication: use the existing fixed PG16 and 
 - The PPTX Japanese font/rendering defect requires correction and regeneration from the approved renderer, followed by actual Microsoft Office inspection of all slides and all PDF pages.
 - The converter image still has the recorded Critical/High vulnerabilities. Security Gate remains NO-GO; no exception or waiver was applied.
 - Customer release, shared/production migration, migration numbering, IAM, registry publication, deploy, merge and customer submission remain prohibited and were not performed.
+
+## Standalone Office/source checkpoint - 2026-12-06
+
+### Fixed input and implemented correction
+
+- Starting commit `65765c97408950eb66ea0df94d2aba9383f968d7` and tree `67d806549ccc37dd444f199b01081486b8255718` matched exactly.
+- The PowerPoint defect was caused by a font-family identity mismatch, not missing Japanese text or missing `ja-JP` run metadata. The generated PPTX requested `Noto Sans CJK JP`, while the actual Office workstation registers `C:\Windows\Fonts\NotoSansJP-VF.ttf` as `Noto Sans JP`; PowerPoint did not reliably substitute the Linux package family name.
+- The PPTX renderer and its structural assertions now use the installed Office family `Noto Sans JP`. Existing explicit Latin/East Asian/complex-script run fonts, Japanese language tags and theme fonts remain enforced. The DOCX renderer was not changed.
+- The local-text-source repository test now proves blank input and UTF-8 payloads over 64 KiB are rejected before `INSERT`, including a multibyte string that passes the schema's UTF-16 length guard.
+
+### Microsoft Office acceptance evidence
+
+- Regenerated PPTX SHA256: `A0D06C3A045F3A4C6F24DAFAA739C4B79C3E038A88616B7E7BE1A180E56ED104`.
+- Microsoft PowerPoint was used to inspect all 19 slides. Japanese text rendered without missing-glyph boxes; no clipping or overlap was observed. All nine improvement options, all three scenarios and all three multi-year plans remained present. The scenario totals were 3,215,000 yen, 5,635,000 yen and 7,195,000 yen.
+- PowerPoint exported all 19 slides to PDF. The exported PDF SHA256 is `F61003E6DA263217E6BBD9010C0157933D3F4DC049C4875D8270E82CC20C2FDF`.
+- Regenerated DOCX SHA256: `52D283252EDD4942E7535D77B52B12C372EBCF55923FD3C15FD158B4BF6E8F63`.
+- Microsoft Word reported 18 pages. The document was traversed through page 18 in Office; Japanese text, tables, option/scenario amounts and evidence references remained readable without observed overlap or table breakage. This is internal acceptance evidence only, not customer approval or release authorization.
+
+### Isolated PostgreSQL 16 acceptance
+
+- Restored IAP access to the existing `atlib-test-runner` VM and used fixed PostgreSQL image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`.
+- A disposable database proved separate NOSUPERUSER/NOBYPASSRLS owner and runtime roles, the existing deliverable-review/case-access/local-text SQL, exact case authority resolution, exact UTF-8 bytes and server SHA, FORCE RLS cross-case invisibility, invalid-digest rollback without a partial row, assignment-revocation fail-closed behavior, and stale transaction-context clearing.
+- The run completed with `ASSESSMENT_LOCAL_TEXT_PG16_ACCEPTANCE_PASS`; the disposable container was removed. This validates the local text-source persistence boundary, not an unmounted formal browser route.
+
+### Verification and remaining gates
+
+- Node.js: `v24.18.0`.
+- TypeScript build: PASS.
+- Focused source/evidence/model/Office/workspace tests: 36 PASS / 0 FAIL / 0 SKIP.
+- Full non-browser regression: 673 total / 660 PASS / 4 baseline FAIL / 9 opt-in or external-environment SKIP. The four pre-existing failures remain two `currentDesignV1.golden.test.ts` and two `freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts` failures; no new failure is attributable to this checkpoint.
+- Production dependency audit: 0 vulnerabilities (`npm audit --omit=dev`). This does not clear the container Security Gate.
+- The formal standalone router remains intentionally unmounted. Therefore a new production-like PC/mobile end-to-end route, formal internal approval and customer delivery are not claimed as accepted.
+- Security Gate remains NO-GO. FACTACT remains deferred under git_KAIZEN #206. No shared/production database change, migration numbering, IAM change, registry publication, deployment, merge or customer submission was performed.

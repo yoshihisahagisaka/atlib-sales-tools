@@ -17,7 +17,7 @@ export function assertJapaneseSlideFonts(bytes:Buffer):void{
       assert.ok(props,name+': missing run properties');
       assert.match(props,/<a:rPr\b[^>]*\blang="ja-JP"/,name);
       for(const face of ['latin','ea','cs']){
-        assert.ok(new RegExp('<a:'+face+'\\b[^>]*\\btypeface="Noto Sans CJK JP"').test(props),name+': '+face+' font mismatch');
+        assert.ok(new RegExp('<a:'+face+'\\b[^>]*\\btypeface="Noto Sans JP"').test(props),name+': '+face+' font mismatch');
       }
       count++;
     }
@@ -25,6 +25,6 @@ export function assertJapaneseSlideFonts(bytes:Buffer):void{
   assert.ok(count>0,'no text runs checked');
   const theme=strFromU8(files['ppt/theme/theme1.xml']!);
   for(const kind of ['majorFont','minorFont']){
-    assert.ok(new RegExp('<a:'+kind+'\\b[^>]*>[\\s\\S]*?<a:latin\\b[^>]*\\btypeface="Noto Sans CJK JP"').test(theme),kind+' font mismatch');
+    assert.ok(new RegExp('<a:'+kind+'\\b[^>]*>[\\s\\S]*?<a:latin\\b[^>]*\\btypeface="Noto Sans JP"').test(theme),kind+' font mismatch');
   }
 }
