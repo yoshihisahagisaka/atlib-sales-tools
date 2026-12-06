@@ -218,9 +218,11 @@ export class PaidAssessmentPreparationSelectionRepo {
     finally{client.release();}
   }
 
-  private async readLockedLatest(client:PoolClient,caseId:string,actor:string):Promise<PreparationSelectionView>{
-    const lock=await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
-    if(!lock.rows[0])throw new PaidAssessmentPreparationSelectionError(404,'CASE_NOT_FOUND');
+  private async readLockedLatest(client:PoolClient,caseId:string,actor:string,caseAlreadyLocked=false):Promise<PreparationSelectionView>{
+    if(!caseAlreadyLocked){
+      const lock=await client.query('SELECT id FROM it_management_diagnosis_case_v2 WHERE id=$1 FOR UPDATE',[caseId]);
+      if(!lock.rows[0])throw new PaidAssessmentPreparationSelectionError(404,'CASE_NOT_FOUND');
+    }
     const context=await this.current(client,caseId,actor);
     const result=await client.query<SelectionRow>(
       `SELECT ${columns} FROM paid_assessment_preparation_selection_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[context.handoff.id]);
@@ -237,7 +239,9 @@ export class PaidAssessmentPreparationSelectionRepo {
     if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE')
       throw new PaidAssessmentPreparationSelectionError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
     assertAssessmentCaseAccess(client,access,operation);
-    return this.readLockedLatest(client,access.case_id,access.principal_id);
+    // Local resolver acquires the shared physical row lock under its narrow definer privilege.
+    // Legacy and Core paths keep their original locking behavior.
+    return this.readLockedLatest(client,access.case_id,access.principal_id,access.tenant_id===null);
   }
 
   async save(caseId: string, actorEmail: string, selection: DesignV2PreparationSelection):

@@ -83,6 +83,14 @@ BEGIN
       AND p_permission=ANY(x.permissions) AND x.effective_from<=clock_timestamp()
       AND (x.effective_until IS NULL OR x.effective_until>clock_timestamp()) AND x.revoked_at IS NULL FOR SHARE;
   IF NOT FOUND THEN RETURN; END IF;
+  -- The same physical case-row lock as the existing handoff/Preparation/
+  -- Workspace mutators. Only after real assignment and operation resolution.
+  -- The definer owns (or has approved lock privilege on) the shared case;
+  -- runtime needs no blanket UPDATE grant to execute a formal source read.
+  IF p_permission IN ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE') THEN
+    PERFORM c.id FROM public.it_management_diagnosis_case_v2 c WHERE c.id=p_case FOR UPDATE;
+    IF NOT FOUND THEN RETURN; END IF;
+  END IF;
   PERFORM set_config('atlib.assessment_case',b.case_id::TEXT,true);
   PERFORM set_config('atlib.assessment_principal',a.principal_id::TEXT,true);
   PERFORM set_config('atlib.assessment_mapping_revision',b.revision::TEXT,true);
