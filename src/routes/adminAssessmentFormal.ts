@@ -30,7 +30,7 @@ const sourceRequestSchema=z.object({
   workspaceHash:hash,
 }).strict();
 
-type FormalWorkspaceReader=Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedSnapshot'>;
+type FormalWorkspaceReader=Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedSnapshot'>&Partial<Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedCurrent'>>;
 type FormalPreparationReader=Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>;
 
 /**
@@ -90,6 +90,28 @@ export function createAdminAssessmentFormalRouter(deps:{
       });
     }catch(error){reply(res,error);}
   });
+  // Opt-in metadata discovery for reopening the actual saved workspace.
+  // Server derives the hash; later commands still bind the exact revision.
+  const readCurrent=deps.workspace.readAuthorizedCurrent?.bind(deps.workspace);
+  if(deps.enableStandaloneReview===true&&readCurrent){
+    router.post('/:caseId/source-current',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),body=sourceRequestSchema.omit({workspaceHash:true}).strict().safeParse(req.body);
+      if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_FORMAL_SOURCE_REQUEST'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'WORK_READ',async(client,access)=>{
+          const current=await readCurrent(client,access,deps.preparation,body.data);
+          const sources=new AssessmentLocalTextSourceRepo(client,access);
+          const evidence=await new AssessmentLocalEvidenceRepo(client,access,sources).listCurrent();
+          const review=await new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,sources).currentMetadata();
+          return {kind:'FORMAL_CURRENT_SOURCE',customerReleaseAllowed:false as const,
+            source:{...body.data,workspaceHash:current.workspaceHash},preparation:current.view.preparation,
+            workspace:current.workspace.snapshot,customerLabel:current.view.customerLabel??null,evidence,review};
+        });
+        res.json(result);
+      }catch(error){reply(res,error);}
+    });
+  }
   // Only explicitly enabled candidate. Existing formal snapshot is unchanged.
   // Text original + observation are atomic, not customer-approved facts.
   if(deps.enableLocalTextEvidence===true){
@@ -188,6 +210,7 @@ export function createAdminAssessmentFormalRouter(deps:{
           const reviews=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,new AssessmentLocalTextSourceRepo(client,access));
           const review=await reviews.readForArtifact({id:body.data.reviewId,payloadHash:body.data.reviewPayloadHash});
           const artifacts=new AssessmentStoredArtifactRepo(client,access,privateStore);
+          await artifacts.assertStandaloneApprovalBinding(artifactId.data,review.reviewId,review.payloadHash);
           const current=await artifacts.forInternalApproval(caseId.data,artifactId.data);
           const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
           const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
@@ -203,6 +226,16 @@ export function createAdminAssessmentFormalRouter(deps:{
         if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_APPROVAL_CONFLICT'});return;}
         reply(res,error);
       }
+    });
+    router.post('/:caseId/artifacts/list',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),body=z.object({}).strict().safeParse(req.body);
+      if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_LIST_COMMAND'});return;}
+      try{
+        const items=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_READ',async(client,access)=>
+          new AssessmentStoredArtifactRepo(client,access,privateStore).listStandalone());
+        res.json({items,customerReleaseAllowed:false});
+      }catch(error){reply(res,error);}
     });
     router.post('/:caseId/artifacts/:artifactId/download-internal',async(req,res)=>{
       if(!requestContext(req,res))return;

@@ -43,6 +43,30 @@ export class AssessmentStoredArtifactRepo{
     assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_APPROVE_INTERNAL');
     return this.load(caseId,artifactId);
   }
+  /** Manifest binding is authoritative for the exact review revision, even
+   * when two review revisions have identical source/analysis hashes. */
+  async assertStandaloneApprovalBinding(artifactId:string,reviewId:string,payloadHash:string){
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_APPROVE_INTERNAL');
+    const result=await this.client.query<{review_id:string;review_payload_hash:string}>(`SELECT review_id,review_payload_hash
+      FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2`,[this.access.case_id,uuid.parse(artifactId)]);
+    if(result.rows.length!==1||result.rows[0]?.review_id!==uuid.parse(reviewId)||result.rows[0]?.review_payload_hash!==payloadHash)
+      stop('ASSESSMENT_ARTIFACT_REVIEW_BINDING_STALE');
+  }
+  async listStandalone(){
+    assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_READ');
+    const result=await this.client.query<{artifact_id:string;review_id:string;review_payload_hash:string}>(`SELECT m.artifact_id,m.review_id,m.review_payload_hash
+      FROM public.paid_assessment_standalone_artifact_command_v1 m
+      JOIN public.paid_assessment_deliverable_artifact_v1 a ON a.id=m.artifact_id AND a.source_case_id=m.case_id
+      WHERE m.case_id=$1 ORDER BY m.created_at DESC,m.artifact_id LIMIT 101`,[this.access.case_id]);
+    if(result.rows.length>100)stop('ASSESSMENT_ARTIFACT_LIST_LIMIT');
+    const items=[];
+    for(const row of result.rows){
+      const {artifact}=await this.load(this.access.case_id,row.artifact_id);
+      items.push({artifactId:artifact.artifactId,version:artifact.version,format:artifact.format,sha256:artifact.artifactSha256,
+        status:artifact.status,reviewId:row.review_id,reviewPayloadHash:row.review_payload_hash,generatedAt:artifact.generatedAt});
+    }
+    return items;
+  }
   private async load(caseId:string,artifactId:string):Promise<StoredAssessmentArtifact>{
     this.checkCase(caseId);uuid.parse(artifactId);
     const rows=await this.client.query<Row>(`SELECT ${artifactColumns}
