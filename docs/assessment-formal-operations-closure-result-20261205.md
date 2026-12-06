@@ -226,3 +226,31 @@ Required rerun after operator reauthentication: use the existing fixed PG16 and 
 - Production dependency audit: 0 vulnerabilities (`npm audit --omit=dev`). This does not clear the container Security Gate.
 - The formal standalone router remains intentionally unmounted. Therefore a new production-like PC/mobile end-to-end route, formal internal approval and customer delivery are not claimed as accepted.
 - Security Gate remains NO-GO. FACTACT remains deferred under git_KAIZEN #206. No shared/production database change, migration numbering, IAM change, registry publication, deployment, merge or customer submission was performed.
+
+## Standalone final integration checkpoint - 2026-12-06
+
+### Fixed input and artifact binding
+
+- Starting commit `58606df8e2d84d3bbd899cf1c00ccbeb037fc749` and tree `76efc1347dd21bbb3e56271a49d2449db6001605` matched exactly.
+- The new standalone review repository and unnumbered SQL candidate built successfully before integration changes.
+- Added a server-only artifact binding boundary. It derives the immutable artifact SHA256 from actual bytes and copies Preparation selection ID/version/hash, Workspace version/hash, evidence-review hash and option/scenario-review hash only from the current re-resolved stored review.
+- Added a separate authority builder for internal return/approval/supersede. It rejects stale review bindings and cannot express customer-release authority. The existing deliverable review still verifies actual stored bytes, current source bindings, authenticated actor, event order and author/approver separation.
+- Tests prove exact binding, internal approval, changed-byte rejection, stale-review rejection, same-person approval rejection and rejection of an invented customer-release flag.
+
+### Isolated PostgreSQL 16 review acceptance
+
+- Reused fixed PostgreSQL image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` on `atlib-test-runner` through IAP.
+- Applied the unnumbered standalone-review candidate after the existing case-access and deliverable-review candidates in a disposable database.
+- A NOSUPERUSER/NOBYPASSRLS Runtime role proved exact `EVIDENCE_REVIEW` insert, exact `DELIVERABLE_GENERATE` read, FORCE RLS cross-case invisibility, and denial of UPDATE and TRUNCATE while the immutable row remained present.
+- Result: `ASSESSMENT_STANDALONE_REVIEW_PG16_ACCEPTANCE_PASS`. The disposable container was removed. No shared database or numbered migration was changed.
+
+### Remaining standalone service gates
+
+- Node.js `v24.18.0` TypeScript build: PASS. Standalone/artifact focused suite: 12 PASS / 0 FAIL / 0 SKIP.
+- Full non-browser regression: 677 total / 664 PASS / 4 baseline FAIL / 9 opt-in or external-environment SKIP. The unchanged failures remain two `currentDesignV1.golden.test.ts` and two `freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts`; no new failure is attributable to this checkpoint.
+
+- The private original-object adapter and actual Excel/PDF ingest remain unapproved/unimplemented; only bounded immutable text originals are accepted. No browser URL or user-provided digest is treated as evidence.
+- The formal router remains intentionally unmounted. Therefore existing consultant UI to review, artifact reservation/finalization, approval and download is not yet an accepted production-like PC/mobile E2E.
+- DOCX and PPTX rendering remain the accepted existing renderers. A separately stored DOCX-derived customer PDF and Evidence Book still require an approved fixed converter/storage composition and all-page acceptance; PowerPoint PDF export is not substituted for that contract.
+- Actual private bucket/IAM, migration numbering and runtime provisioning, real assignment, retention/legal hold, customer-submission authority and Security Gate approval remain mandatory service gates. Security remains NO-GO.
+- FACTACT remains the deferred Phase 2 lane under git_KAIZEN #206 and does not block the standalone implementation. No Core authority or reference was invented.
