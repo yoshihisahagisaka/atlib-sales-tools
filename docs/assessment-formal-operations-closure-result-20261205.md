@@ -148,3 +148,48 @@ Fit: active actor, tenant, service, contract profile, organization recipient, ef
 Gap: there is no approved independently authenticated Assessment service principal, no Assessment case-to-contract-profile/recipient mapping authority, and no purpose-specific typed FACT/UNKNOWN/Evidence/Observation projection or REVIEW/APPROVAL decision receipt. Existing REGISTRY or SUPPORT grants do not grant evidence read authority. Cross-system revocation between resolution and Assessment commit is not contracted.
 
 Required Core-side approval candidate remains minimal: authenticate a distinct service identity; accept bounded typed `kind/id/version/hash` references plus mapped tenant/service/contract/recipient and purpose; return current typed state, exact version/hash, permitted FACT statement, decision ID, expiry and audit correlation; fail closed on mismatch, revocation, missing mapping, timeout or connection failure. No endpoint, object, grant or credential was invented in Sales Tools. Evidence-backed formal review/approval and Evidence Book remain disabled until this contract is approved and implemented in Core.
+
+## Formal customer acceptance checkpoint - 2026-12-06
+
+### Fixed input and candidate boundary
+
+- Starting commit `89199a060d9e09be73d1d7ff86419c725dcf0969` and tree `ee1bf03eeeb941df5ec96dde34b4252853e1212e` matched exactly.
+- Added an unmounted formal source router factory. It requires explicit Pool, Preparation reader, Workspace reader and exact expected Origin injection; `server.ts` is intentionally unchanged.
+- The route accepts only a verified server session identity, exact same-origin POST context and a fixed command header. Browser body, email, broad staff status and prior review hashes cannot grant authority.
+- Explicit standalone case authorization, current Preparation selection and the exact Workspace version/hash are evaluated through one transaction-bound local operation capability and the same PostgreSQL client. Null Core identifiers are required; the Core resolver is not used as a fallback. The response remains internal-only with `customerReleaseAllowed:false`.
+- Unit/API acceptance covers no-session and invalid request-context denial before Pool I/O, transaction capability identity, exact selection/workspace revision/hash, malformed hash rejection, and forged/escaped/wrong-operation capability denial.
+
+The router is not production wiring. It grants no Core authority, customer release, role, storage access or migration permission.
+
+### Verification results
+
+- Node.js: `v24.18.0`.
+- TypeScript build: PASS.
+- Formal source and approved-operations focused tests: 7 PASS / 0 FAIL / 0 SKIP.
+- Latest standalone-head focused authorization/evidence/formal tests: 15 PASS / 0 FAIL / 0 SKIP.
+- Full non-browser Node regression: 671 total / 658 PASS / 4 baseline FAIL / 9 opt-in or external-environment SKIP.
+- The four failures are the recorded baseline failures: two in `currentDesignV1.golden.test.ts` and two in `freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts`. No new failure is attributable to this checkpoint.
+- Production dependency audit: 0 vulnerabilities (`npm audit --omit=dev`). This does not clear the container Security Gate.
+- `git diff --check`: PASS before commit.
+
+### PostgreSQL 16 and formal PC/mobile acceptance
+
+The existing `atlib-test-runner` VM could not be reached because the local gcloud credential required interactive reauthentication and the unattended command could not prompt. Local Docker was unavailable. Consequently, the new formal source route was **not** claimed as restricted-role PG16 or PC/mobile acceptance. The previous isolated R6 and rebind results remain historical baseline evidence only; they are not substituted for this new route.
+
+Required rerun after operator reauthentication: use the existing fixed PG16 and browser images, actual restricted Migration Owner/Runtime roles, an isolated synthetic case, real session/case assignment, exact Origin/command context, current Preparation/Workspace read on one client, stale selection/hash denial, revocation, cross-case denial, immutable review input, reservation/readback/finalization, and desktop/mobile formal-route traversal. No ACL broadening is permitted merely to pass the case row lock.
+
+### Microsoft Office and PDF acceptance
+
+- The synthetic reviewed DOCX SHA256 is `adb173e699cf0206f217fda029a491e2f2c86068274081d321389d3ae6ca09f0`.
+- Microsoft Word opened the actual DOCX and reported 18 pages. This differs from the prior LibreOffice candidate's 20 pages, so converter pagination cannot be treated as Office equivalence.
+- Microsoft Word/Adobe PDFMaker produced an 18-page PDF candidate with SHA256 `0e9d9101736c0931e7b3cc5f1075e2e416814f475ec387cc5d4bb4246e847096`. It is an acceptance artifact only and is not customer-approved or release-authorized.
+- Microsoft PowerPoint opened the actual 19-slide PPTX (SHA256 `b3fc1c2f33fa65e618dd5b7900f2b63fbf377ef4172f0c5000283312db864c68`). Although the accessibility tree retained Japanese text, the rendered cover and thumbnails displayed widespread missing-glyph boxes. Therefore PowerPoint visual acceptance is FAIL, not PASS.
+- Because the PowerPoint failure is material and an all-page PDF visual inspection was not completed, the Word/PowerPoint/PDF package is not accepted for customer delivery. No claim is made from file existence, page count or machine-readable text alone.
+
+### Remaining STOP and release decision
+
+- Standalone Assessment is not blocked by FACTACT. FACTACT integration remains the deferred Phase 2 lane under git_KAIZEN #206; no Core API, FACT, Evidence, Observation, grant or production credential was invented here.
+- Restricted-role PG16 and formal desktop/mobile execution require gcloud reauthentication and an isolated VM rerun.
+- The PPTX Japanese font/rendering defect requires correction and regeneration from the approved renderer, followed by actual Microsoft Office inspection of all slides and all PDF pages.
+- The converter image still has the recorded Critical/High vulnerabilities. Security Gate remains NO-GO; no exception or waiver was applied.
+- Customer release, shared/production migration, migration numbering, IAM, registry publication, deploy, merge and customer submission remain prohibited and were not performed.
