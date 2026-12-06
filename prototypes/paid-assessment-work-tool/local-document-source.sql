@@ -2,11 +2,12 @@
 -- Apply after case-access and deliverable-review candidates. No real bucket/GRANT.
 CREATE TABLE public.paid_assessment_document_reservation_v1(
  case_id UUID NOT NULL REFERENCES public.paid_assessment_case_binding_v1(case_id) ON DELETE RESTRICT,
+ request_id UUID NOT NULL,
  source_id UUID NOT NULL,source_format TEXT NOT NULL CHECK(source_format IN ('PDF','XLSX')),
  expected_sha256 TEXT NOT NULL CHECK(expected_sha256~'^[0-9a-f]{64}$'),
  expected_size INTEGER NOT NULL CHECK(expected_size BETWEEN 5 AND 33554432),
  reserved_by UUID NOT NULL,reserved_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
- PRIMARY KEY(case_id,source_id)
+ PRIMARY KEY(case_id,source_id),UNIQUE(case_id,request_id)
 );
 CREATE TABLE public.paid_assessment_document_original_v1(
  case_id UUID NOT NULL,source_id UUID NOT NULL,

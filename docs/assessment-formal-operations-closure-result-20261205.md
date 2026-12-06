@@ -254,3 +254,31 @@ Required rerun after operator reauthentication: use the existing fixed PG16 and 
 - DOCX and PPTX rendering remain the accepted existing renderers. A separately stored DOCX-derived customer PDF and Evidence Book still require an approved fixed converter/storage composition and all-page acceptance; PowerPoint PDF export is not substituted for that contract.
 - Actual private bucket/IAM, migration numbering and runtime provisioning, real assignment, retention/legal hold, customer-submission authority and Security Gate approval remain mandatory service gates. Security remains NO-GO.
 - FACTACT remains the deferred Phase 2 lane under git_KAIZEN #206 and does not block the standalone implementation. No Core authority or reference was invented.
+
+## Private originals and service integration checkpoint - 2026-12-06
+
+### Fixed input and implemented controls
+
+- Starting commit `25ded09e814b2b767e6cc6784a7f437949e2d25e` and tree `778c80362fbc1296b387fcc85d201516d909d26d` matched exactly.
+- Added a bounded document inspector that requires an independently configured malware scanner; scanner absence, dirty/nonconforming verdicts, SHA mismatch and verdicts older than 24 hours fail closed.
+- PDF inspection rejects missing page/xref/EOF structure, encryption, JavaScript, launch actions, embedded files, open actions and additional actions.
+- XLSX inspection parses the central directory without extracting or launching content. It rejects encryption, unsupported compression, traversal/duplicate paths, excessive entries or expansion, macros, external links, embeddings and OLE content, and requires the core workbook/worksheet parts.
+- Added real structured synthetic PDF and XLSX fixtures; acceptance is not based on magic bytes alone.
+- Added transaction-serialized request idempotency to document reservation. The same authenticated request and exact bytes return the original server-generated source ID; changed bytes, format or actor fail closed without another reservation.
+
+### Isolated PostgreSQL 16 evidence
+
+- Reused fixed PostgreSQL image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` on `atlib-test-runner` through IAP.
+- Result: `ASSESSMENT_DOCUMENT_PG16_ACCEPTANCE_PASS` for both the baseline candidate and the idempotency-enhanced unnumbered SQL.
+- Runtime NOSUPERUSER/NOBYPASSRLS proved reservation and exact accepted registration, failed inspection-SHA registration leaving no original, cross-case invisibility, and UPDATE/TRUNCATE denial with reservation/original retained.
+- No real bucket, scanner, role assignment, numbered/shared migration or production resource was created.
+
+### Service boundary and remaining STOP
+
+- Node.js `v24.18.0` TypeScript build: PASS. Document transport/inspection/idempotency focused suite: 6 PASS / 0 FAIL / 0 SKIP.
+- Full non-browser regression: 684 total / 671 PASS / 4 baseline FAIL / 9 opt-in or external-environment SKIP. The unchanged failures remain two `currentDesignV1.golden.test.ts` and two `freeDiagnosisRuleBasedV1VerticalSlice.integration.test.ts`; no new failure is attributable to this checkpoint.
+
+- The private transport and structural inspection are runnable, but no approved malware-scanner deployment or private bucket/IAM exists. Therefore document upload routes remain unmounted and no document original is claimed as production accepted.
+- The verified text-source formal API remains independently runnable and is not blocked by the document lane. The formal production router remains intentionally unmounted pending runtime provisioning and strict end-to-end command composition.
+- A production-like existing-UI workflow through stored review, reservation/finalization, distinct internal approval, DOCX-derived PDF, Evidence Book and authorized download has not yet been accepted on PC/mobile. Pure repository and mock route checks are not substituted for this gate.
+- The fixed PDF converter image and the general container image remain Security NO-GO. Customer release remains disabled.

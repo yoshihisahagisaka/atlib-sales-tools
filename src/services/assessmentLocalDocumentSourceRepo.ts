@@ -20,16 +20,16 @@ export type AssessmentDocumentInspection=z.infer<typeof inspectionSchema>;
 export interface AssessmentDocumentInspector{
   inspect(bytes:Uint8Array,format:AssessmentDocumentTarget['format']):Promise<unknown>;
 }
-const reservationSchema=z.object({caseId:uuid,sourceId:uuid,version:z.literal(1),format,
+const reservationSchema=z.object({caseId:uuid,requestId:uuid,sourceId:uuid,version:z.literal(1),format,
   expectedSha256:hash,expectedSize:z.number().int().min(5).max(32*1024*1024),
   reservedBy:uuid}).strict();
 export type AssessmentDocumentReservation=z.infer<typeof reservationSchema>;
-type Row={case_id:string;source_id:string;source_format:AssessmentDocumentTarget['format'];expected_sha256:string;expected_size:number;reserved_by:string;
+type Row={case_id:string;request_id:string;source_id:string;source_format:AssessmentDocumentTarget['format'];expected_sha256:string;expected_size:number;reserved_by:string;
   bucket?:string|null;object_key?:string|null;object_generation?:string|null;inspection_json?:unknown};
 function stop(code:string):never{throw new TypeError(code);}
 function digest(bytes:Uint8Array){return createHash('sha256').update(bytes).digest('hex');}
 function target(r:AssessmentDocumentReservation):AssessmentDocumentTarget{return {caseId:r.caseId,sourceId:r.sourceId,version:1,format:r.format};}
-function rowReservation(r:Row){return reservationSchema.parse({caseId:r.case_id,sourceId:r.source_id,version:1,format:r.source_format,
+function rowReservation(r:Row){return reservationSchema.parse({caseId:r.case_id,requestId:r.request_id,sourceId:r.source_id,version:1,format:r.source_format,
   expectedSha256:r.expected_sha256,expectedSize:r.expected_size,reservedBy:r.reserved_by});}
 function checkBytes(r:AssessmentDocumentReservation,bytes:Uint8Array){
   validateAssessmentDocumentBytes(bytes,r.format);
@@ -50,22 +50,36 @@ export class AssessmentLocalDocumentSourceRepo implements LocalAssessmentSourceR
   private async lock(id:string){
     await this.client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-source:' || $1::uuid::text,0))",[uuid.parse(id)]);
   }
+  private async lockRequest(id:string){
+    await this.client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-source-request:' || $1::uuid::text,0))",[uuid.parse(id)]);
+  }
   private async load(id:string):Promise<Row>{
-    const result=await this.client.query<Row>(`SELECT r.case_id,r.source_id,r.source_format,r.expected_sha256,r.expected_size,r.reserved_by,
+    const result=await this.client.query<Row>(`SELECT r.case_id,r.request_id,r.source_id,r.source_format,r.expected_sha256,r.expected_size,r.reserved_by,
       o.bucket,o.object_key,o.object_generation,o.inspection_json
       FROM public.paid_assessment_document_reservation_v1 r LEFT JOIN public.paid_assessment_document_original_v1 o
       ON o.case_id=r.case_id AND o.source_id=r.source_id WHERE r.case_id=$1 AND r.source_id=$2`,[this.access.case_id,uuid.parse(id)]);
     if(result.rows.length!==1||!result.rows[0])stop('ASSESSMENT_DOCUMENT_NOT_FOUND');
     return result.rows[0]!;
   }
-  async reserve(formatInput:AssessmentDocumentTarget['format'],bytes:Uint8Array):Promise<AssessmentDocumentReservation>{
+  async reserve(requestIdInput:string,formatInput:AssessmentDocumentTarget['format'],bytes:Uint8Array):Promise<AssessmentDocumentReservation>{
     assertLocalAssessmentCaseAccess(this.client,this.access,'EVIDENCE_RECORD');
-    const f=format.parse(formatInput);validateAssessmentDocumentBytes(bytes,f);
-    const copy=Buffer.from(bytes),r=reservationSchema.parse({caseId:this.access.case_id,sourceId:randomUUID(),version:1,format:f,
-      expectedSha256:digest(copy),expectedSize:copy.length,reservedBy:this.access.principal_id});
+    const requestId=uuid.parse(requestIdInput),f=format.parse(formatInput);validateAssessmentDocumentBytes(bytes,f);
+    const copy=Buffer.from(bytes),expectedSha256=digest(copy),expectedSize=copy.length;
+    await this.lockRequest(requestId);
+    const prior=await this.client.query<Row>(`SELECT case_id,request_id,source_id,source_format,expected_sha256,expected_size,reserved_by
+      FROM public.paid_assessment_document_reservation_v1 WHERE case_id=$1 AND request_id=$2`,[this.access.case_id,requestId]);
+    if(prior.rows.length>1)stop('ASSESSMENT_DOCUMENT_RESERVATION_INTEGRITY');
+    if(prior.rows[0]){
+      const existing=rowReservation(prior.rows[0]);
+      if(existing.format!==f||existing.expectedSha256!==expectedSha256||existing.expectedSize!==expectedSize||
+        existing.reservedBy!==this.access.principal_id)stop('ASSESSMENT_DOCUMENT_IDEMPOTENCY_CONFLICT');
+      return existing;
+    }
+    const r=reservationSchema.parse({caseId:this.access.case_id,requestId,sourceId:randomUUID(),version:1,format:f,
+      expectedSha256,expectedSize,reservedBy:this.access.principal_id});
     await this.client.query(`INSERT INTO public.paid_assessment_document_reservation_v1
-      (case_id,source_id,source_format,expected_sha256,expected_size,reserved_by) VALUES($1,$2,$3,$4,$5,$6)`,
-      [r.caseId,r.sourceId,r.format,r.expectedSha256,r.expectedSize,r.reservedBy]);
+      (case_id,request_id,source_id,source_format,expected_sha256,expected_size,reserved_by) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+      [r.caseId,r.requestId,r.sourceId,r.format,r.expectedSha256,r.expectedSize,r.reservedBy]);
     return r;
   }
   async finalize(sourceId:string,locationInput:AssessmentArtifactLocation):Promise<LocalAssessmentSource>{
