@@ -236,7 +236,7 @@ export class PaidAssessmentPreparationSelectionRepo {
    * real shared-table ACL/lock compatibility and Core contract remain gates. */
   async readAuthorizedLatest(client:PoolClient,access:AssessmentCaseAccess):Promise<PreparationSelectionView>{
     const operation=access.permission;
-    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE')
+    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE'&&!(operation==='DELIVERABLE_RELEASE'&&access.tenant_id===null))
       throw new PaidAssessmentPreparationSelectionError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
     assertAssessmentCaseAccess(client,access,operation);
     // Local resolver acquires the shared physical row lock under its narrow definer privilege.

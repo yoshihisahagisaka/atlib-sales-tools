@@ -50,6 +50,8 @@ export class AssessmentStoredArtifactRepo{
     if(permission!=='DELIVERABLE_RECONCILE'&&permission!=='DELIVERABLE_APPROVE_INTERNAL'&&permission!=='DELIVERABLE_RELEASE')
       stop('ASSESSMENT_CUSTOMER_ARTIFACT_ACCESS_DENIED');
     assertAssessmentCaseAccess(this.client,this.access,permission);
+    this.checkCase(caseId);
+    await this.client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-artifact:' || $1::uuid::text, 0))",[uuid.parse(artifactId)]);
     const current=await this.load(caseId,artifactId);
     const bytes=await this.store.read(target(current.artifact),current.location);
     return {...current,bytes};

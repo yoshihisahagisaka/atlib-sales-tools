@@ -64,7 +64,7 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
     preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,
     expected:{selectionId:string;selectionVersion:number;workspaceVersion:number;workspaceHash:string}){
     const operation=access.permission;
-    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE')
+    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE'&&!(operation==='DELIVERABLE_RELEASE'&&access.tenant_id===null))
       throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
     assertAssessmentCaseAccess(client,access,operation);
     const revision=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),

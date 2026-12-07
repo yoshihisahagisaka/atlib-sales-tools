@@ -118,7 +118,7 @@ export class AssessmentLocalEvidenceRepo implements LocalAssessmentConfirmationR
   }
   async readCurrent(caseId:string,reference:LocalAssessmentReference):Promise<LocalAssessmentConfirmation>{
     const permission=this.access.permission;
-    if(!['WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE'].includes(permission))stop('ASSESSMENT_LOCAL_READ_DENIED');
+    if(!['WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'].includes(permission))stop('ASSESSMENT_LOCAL_READ_DENIED');
     this.check(permission);
     if(caseId!==this.access.case_id)stop('ASSESSMENT_LOCAL_CASE_MISMATCH');
     const ref=referenceSchema.parse(reference);

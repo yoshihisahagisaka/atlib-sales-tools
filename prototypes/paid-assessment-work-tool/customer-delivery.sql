@@ -43,6 +43,8 @@ BEGIN
  SELECT * INTO p FROM public.paid_assessment_customer_delivery_event_v1 WHERE candidate_id=NEW.candidate_id ORDER BY sequence DESC LIMIT 1;
  IF p.id IS NULL THEN
   IF NEW.sequence<>1 OR NEW.action<>'APPROVED_INTERNAL' OR NEW.actor_id=c.author_id
+   OR NEW.created_at<c.created_at
+   OR (SELECT count(*) FROM public.paid_assessment_customer_artifact_manifest_v1 m WHERE m.candidate_id=c.id)<>3
    OR NEW.event_json->>'candidateHash' IS DISTINCT FROM c.candidate_hash
    OR NEW.event_json->>'disclosureReviewed' IS DISTINCT FROM 'true'
    OR NEW.event_json->>'visualQualityReviewed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Invalid customer approval';END IF;
@@ -51,7 +53,7 @@ BEGIN
   IF p.action='APPROVED_INTERNAL' THEN
    IF NEW.action<>'RELEASE_AUTHORIZED' OR NEW.actor_id=c.author_id
     OR NEW.event_json->>'candidateHash' IS DISTINCT FROM c.candidate_hash
-    OR NEW.event_json->>'recipientId' IS NULL OR NEW.event_json->>'method' NOT IN ('AUTHORIZED_SECURE_TRANSFER','IN_PERSON')
+    OR NEW.event_json->>'recipientId' IS NULL OR NEW.event_json->>'method' IS NULL OR NEW.event_json->>'method' NOT IN ('AUTHORIZED_SECURE_TRANSFER','IN_PERSON')
     THEN RAISE EXCEPTION 'Invalid customer release authorization';END IF;
   ELSIF p.action='RELEASE_AUTHORIZED' THEN
    IF NEW.action NOT IN ('DELIVERY_RECORDED','DELIVERY_OUTCOME_UNKNOWN') THEN RAISE EXCEPTION 'Invalid customer delivery outcome';END IF;
@@ -78,16 +80,29 @@ CREATE POLICY assessment_customer_candidate_insert ON public.paid_assessment_cus
 CREATE POLICY assessment_customer_manifest_read ON public.paid_assessment_customer_artifact_manifest_v1 FOR SELECT USING(
  EXISTS(SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c WHERE c.id=candidate_id));
 CREATE POLICY assessment_customer_manifest_insert ON public.paid_assessment_customer_artifact_manifest_v1 FOR INSERT WITH CHECK(
- current_setting('atlib.assessment_permission',true)='DELIVERABLE_RECONCILE' AND EXISTS(
-  SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c JOIN public.paid_assessment_deliverable_artifact_v1 a ON a.id=artifact_id
-  JOIN public.paid_assessment_deliverable_storage_v1 s ON s.artifact_id=a.id WHERE c.id=candidate_id AND a.source_case_id=c.case_id
-  AND a.artifact_sha256=artifact_sha256 AND s.object_generation=object_generation
-  AND review_payload_hash=c.candidate_json->>'reviewPayloadHash' AND disclosure_hash=c.candidate_json->>'disclosureHash'));
+ current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RECONCILE' AND EXISTS(
+  SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c
+  JOIN public.paid_assessment_deliverable_artifact_v1 a ON a.id=paid_assessment_customer_artifact_manifest_v1.artifact_id
+  JOIN public.paid_assessment_deliverable_storage_v1 s ON s.artifact_id=a.id
+  WHERE c.id=paid_assessment_customer_artifact_manifest_v1.candidate_id AND a.source_case_id=c.case_id
+  AND c.author_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
+  AND a.artifact_sha256=paid_assessment_customer_artifact_manifest_v1.artifact_sha256
+  AND s.object_generation=paid_assessment_customer_artifact_manifest_v1.object_generation
+  AND paid_assessment_customer_artifact_manifest_v1.review_payload_hash=c.candidate_json->>'reviewPayloadHash'
+  AND paid_assessment_customer_artifact_manifest_v1.disclosure_hash=c.candidate_json->>'disclosureHash'
+  AND a.id::TEXT=CASE paid_assessment_customer_artifact_manifest_v1.role
+    WHEN 'CUSTOMER_WORD_SOURCE' THEN c.candidate_json#>>'{word,artifactId}'
+    WHEN 'CUSTOMER_PDF_MASTER' THEN c.candidate_json#>>'{pdf,artifactId}'
+    WHEN 'CUSTOMER_EVIDENCE_BOOK' THEN c.candidate_json#>>'{evidenceBook,artifactId}' END));
 CREATE POLICY assessment_customer_event_read ON public.paid_assessment_customer_delivery_event_v1 FOR SELECT USING(
  EXISTS(SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c WHERE c.id=candidate_id));
 CREATE POLICY assessment_customer_event_insert ON public.paid_assessment_customer_delivery_event_v1 FOR INSERT WITH CHECK(
- actor_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID AND
- ((action='APPROVED_INTERNAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_APPROVE_INTERNAL') OR
+ actor_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
+ AND current_setting('atlib.assessment_mode',true)='LOCAL'
+ AND EXISTS(SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c
+   WHERE c.id=paid_assessment_customer_delivery_event_v1.candidate_id
+   AND c.case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID)
+ AND ((action='APPROVED_INTERNAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_APPROVE_INTERNAL') OR
   (action='RELEASE_AUTHORIZED' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RELEASE')));
 REVOKE ALL ON FUNCTION public.validate_assessment_customer_delivery_event() FROM PUBLIC;
 -- Policies define the accepted operation boundary, but no Runtime table grant

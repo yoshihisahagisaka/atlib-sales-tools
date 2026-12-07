@@ -30,7 +30,7 @@ export class AssessmentLocalTextSourceRepo implements LocalAssessmentSourceReade
   }
   async readOriginal(caseId:string,sourceInput:LocalAssessmentSource):Promise<Buffer>{
     const operation=this.access.permission;
-    if(!['EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','WORK_READ','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE'].includes(operation))stop('ASSESSMENT_LOCAL_SOURCE_READ_DENIED');
+    if(!['EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','WORK_READ','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'].includes(operation))stop('ASSESSMENT_LOCAL_SOURCE_READ_DENIED');
     assertLocalAssessmentCaseAccess(this.client,this.access,operation);
     const source=localAssessmentSourceSchema.parse(sourceInput);
     if(caseId!==this.access.case_id||!kindSchema.safeParse(source.kind).success)stop('ASSESSMENT_LOCAL_TEXT_SOURCE_SCOPE_INVALID');
