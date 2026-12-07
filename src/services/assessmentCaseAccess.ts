@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import type {StaffVerifiedIdentity} from './staffAuthService';
-export const assessmentPermissionSchema=z.enum(['WORK_READ','WORK_WRITE','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']);
+export const assessmentPermissionSchema=z.enum(['WORK_READ','WORK_WRITE','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE','DELIVERABLE_RELEASE']);
 export type AssessmentPermission=z.infer<typeof assessmentPermissionSchema>;
 const uuid=z.string().uuid();
 const rowSchema=z.object({case_id:uuid,tenant_id:uuid,organization_id:uuid,service_id:uuid,support_target_id:uuid,

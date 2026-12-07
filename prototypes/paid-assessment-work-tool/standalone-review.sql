@@ -20,7 +20,7 @@ ALTER TABLE public.paid_assessment_standalone_review_v1 ENABLE ROW LEVEL SECURIT
 ALTER TABLE public.paid_assessment_standalone_review_v1 FORCE ROW LEVEL SECURITY;
 CREATE POLICY assessment_standalone_review_read ON public.paid_assessment_standalone_review_v1 FOR SELECT USING(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL'
- AND current_setting('atlib.assessment_permission',true) IN ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_APPROVE_INTERNAL'));
+ AND current_setting('atlib.assessment_permission',true) IN ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE'));
 CREATE POLICY assessment_standalone_review_insert ON public.paid_assessment_standalone_review_v1 FOR INSERT WITH CHECK(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND reviewed_by=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
  AND current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='EVIDENCE_REVIEW');

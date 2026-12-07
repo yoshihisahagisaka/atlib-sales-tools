@@ -14,7 +14,7 @@ ALTER TABLE public.paid_assessment_local_text_source_v1 ENABLE ROW LEVEL SECURIT
 ALTER TABLE public.paid_assessment_local_text_source_v1 FORCE ROW LEVEL SECURITY;
 CREATE POLICY assessment_local_text_source_read ON public.paid_assessment_local_text_source_v1 FOR SELECT USING(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL' AND
- current_setting('atlib.assessment_permission',true) IN ('EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','WORK_READ','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE'));
+ current_setting('atlib.assessment_permission',true) IN ('EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','WORK_READ','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'));
 CREATE POLICY assessment_local_text_source_insert ON public.paid_assessment_local_text_source_v1 FOR INSERT WITH CHECK(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND recorded_by=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
  AND current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='EVIDENCE_RECORD');

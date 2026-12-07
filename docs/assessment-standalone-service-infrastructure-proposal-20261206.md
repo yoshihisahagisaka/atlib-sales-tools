@@ -46,7 +46,7 @@ Staging construction order after explicit approval is: create PAP/UBLA buckets w
 
 Apply the approved policy tracked by git_KAIZEN #204: drafts are retained for one year after case closure; approved artifacts and their binding review/audit records are retained for seven years; an active legal hold prevails over both periods. The earlier 90-day quarantine suggestion is withdrawn and must not shorten either approved class. Until a lifecycle review and two-person physical-deletion procedure are approved, no automatic deletion is enabled. Do not lock a bucket retention policy until the exact periods, closure event and legal-hold exception process are approved because a lock is operationally irreversible.
 
-Legal hold is an explicit authorized operation, separately audited, and unavailable to ordinary runtime actors. Customer-release authority is a separate role and state transition that remains unimplemented and denied until approved.
+Legal hold is an explicit authorized operation, separately audited, and unavailable to ordinary runtime actors. Customer-release authority is a separate role and state transition. Its unnumbered fail-closed candidate is implemented, but remains unmounted and receives no runtime table grant until the individual staging execution steps are approved and accepted.
 
 ## Cost and operational estimate
 

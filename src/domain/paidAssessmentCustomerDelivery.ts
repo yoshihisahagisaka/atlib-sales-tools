@@ -7,10 +7,10 @@ const artifactRef=z.object({artifactId:uuid,version:z.number().int().positive(),
  generation:z.string().regex(/^[1-9][0-9]{0,29}$/),sha256:hash,sizeBytes:z.number().int().positive().max(32*1024*1024)}).strict();
 export const customerCandidateSchema=z.object({candidateId:uuid,caseId:uuid,version:z.number().int().positive(),
  reviewId:uuid,reviewRevision:z.number().int().positive(),reviewPayloadHash:hash,disclosureHash:hash,
- authorId:uuid,createdAt:date,word:artifactRef,pdf:artifactRef,evidenceBook:artifactRef.nullable(),
+ authorId:uuid,createdAt:date,word:artifactRef,pdf:artifactRef,evidenceBook:artifactRef,
  pdfSourceSha256:hash,converterIdentityHash:hash}).strict().superRefine((p,ctx)=>{
- if(p.word.format!=='DOCX'||p.pdf.format!=='PDF'||(p.evidenceBook&&p.evidenceBook.format!=='EVIDENCE_BOOK')||
-   p.pdfSourceSha256!==p.word.sha256||new Set([p.word.artifactId,p.pdf.artifactId,...(p.evidenceBook?[p.evidenceBook.artifactId]:[])]).size!==(p.evidenceBook?3:2))
+ if(p.word.format!=='DOCX'||p.pdf.format!=='PDF'||p.evidenceBook.format!=='EVIDENCE_BOOK'||
+   p.pdfSourceSha256!==p.word.sha256||new Set([p.word.artifactId,p.pdf.artifactId,p.evidenceBook.artifactId]).size!==3)
    ctx.addIssue({code:z.ZodIssueCode.custom,message:'Customer package lineage mismatch'});
 });
 export type CustomerCandidate=z.infer<typeof customerCandidateSchema>;
@@ -46,7 +46,7 @@ export function buildCustomerReleaseAuthorization(input:{
  const at=date.parse(c.serverAt);
  if(Date.parse(approval.approvedAt)<Date.parse(p.createdAt)||Date.parse(at)<Date.parse(approval.approvedAt))
    stop('ASSESSMENT_CUSTOMER_RELEASE_TIME_INVALID');
- const expected=[p.word,p.pdf,...(p.evidenceBook?[p.evidenceBook]:[])];
+ const expected=[p.word,p.pdf,p.evidenceBook];
  if(input.artifacts.length!==expected.length)stop('ASSESSMENT_CUSTOMER_RELEASE_ARTIFACT_SET_MISMATCH');
  for(const ref of expected){
   const matches=input.artifacts.filter(x=>x.artifact.artifactId===ref.artifactId);
@@ -62,5 +62,5 @@ export function buildCustomerReleaseAuthorization(input:{
  // Editable originals are deliberately not in the authorized delivery list.
  return {action:'RELEASE_AUTHORIZED' as const,requestId:cmd.requestId,candidateId:p.candidateId,candidateHash,
    caseId:p.caseId,actorId:c.principalId,at,recipientId:cmd.recipientId,method:cmd.method,reason:cmd.reason,
-   deliverables:[p.pdf,...(p.evidenceBook?[p.evidenceBook]:[])],deliveryRecorded:false as const};
+   deliverables:[p.pdf,p.evidenceBook],deliveryRecorded:false as const};
 }

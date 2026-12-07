@@ -104,7 +104,7 @@ export class AssessmentStandaloneReviewRepo{
    * evidence, hashes or a previously returned layout as authority. */
   async readForArtifact(expected:{id:string;payloadHash:string}){
     const permission=this.access.permission;
-    if(permission!=='DELIVERABLE_GENERATE'&&permission!=='DELIVERABLE_APPROVE_INTERNAL'&&permission!=='DELIVERABLE_RECONCILE')
+    if(permission!=='DELIVERABLE_GENERATE'&&permission!=='DELIVERABLE_APPROVE_INTERNAL'&&permission!=='DELIVERABLE_RECONCILE'&&permission!=='DELIVERABLE_RELEASE')
       stop('ASSESSMENT_LOCAL_REVIEW_OPERATION_DENIED');
     assertLocalAssessmentCaseAccess(this.client,this.access,permission);
     const ref=z.object({id:uuid,payloadHash:hash}).strict().parse(expected);

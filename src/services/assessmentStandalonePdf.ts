@@ -5,6 +5,9 @@ import {contentHash} from '../domain/diagnosisReport';
 import {validateLocalAssessmentConfirmation,type LocalAssessmentConfirmationReader,type LocalAssessmentReference} from '../domain/paidAssessmentLocalEvidence';
 import {buildStandaloneReviewAuthority,type CurrentStandaloneReview} from './assessmentStandaloneArtifactBinding';
 import type {StoredAssessmentArtifact} from './assessmentStoredArtifactRepo';
+import {assertCustomerDisclosure,type CustomerDisclosureProjection} from '../domain/paidAssessmentCustomerDisclosure';
+import type {DeliverableProjectionInput} from '../domain/paidAssessmentDeliverableProjection';
+import type {WorkspacePresentationLayout} from '../domain/paidAssessmentWorkspacePresentation';
 
 const hash=z.string().regex(/^[0-9a-f]{64}$/),uuid=z.string().uuid();
 const max=32*1024*1024;
@@ -82,6 +85,33 @@ export async function renderEvidenceBookDocx(projection:Awaited<ReturnType<typeo
        text:'根拠 '+e.number+'｜'+(e.kind==='FACT'?'確認済み事実':'確認済み根拠')}),
      new Paragraph({keepNext:true,keepLines:true,indent,children:[new TextRun({text:e.statement,...run})]}),
      new Paragraph({keepLines:true,indent,text:'取得元：'+names[e.sourceKind]+'　確認日：'+e.confirmedDate}));
+ }
+ return Packer.toBuffer(new Document({styles:{default:{document:{run:{...run,size:22}},heading1:{run},heading2:{run}}},
+   sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1134,right:1134,bottom:1134,left:1134}}},children}]}));
+}
+
+/** Customer candidate Evidence Book. It uses only the already reviewed
+ * disclosure projection and never exposes the internal reference crosswalk. */
+export function buildCustomerEvidenceBookProjection(input:DeliverableProjectionInput,layout:WorkspacePresentationLayout,
+  disclosure:CustomerDisclosureProjection){
+  assertCustomerDisclosure(input,layout,disclosure);
+  return {disclosureHash:disclosure.disclosureHash,entries:disclosure.entries.map(entry=>({
+    label:entry.label,kind:entry.kind,statement:entry.statement,sourceDescription:entry.sourceDescription,
+    confirmedDate:entry.confirmedDate,appliesTo:[...entry.appliesTo],
+  }))};
+}
+
+export async function renderCustomerEvidenceBookDocx(projection:ReturnType<typeof buildCustomerEvidenceBookProjection>){
+ const run={font:{ascii:'Noto Sans CJK JP',hAnsi:'Noto Sans CJK JP',eastAsia:'Noto Sans CJK JP',cs:'Noto Sans CJK JP'},language:{value:'ja-JP',eastAsia:'ja-JP'}};
+ const children:Paragraph[]=[new Paragraph({text:'設計Assessment｜根拠資料集',heading:HeadingLevel.HEADING_1}),
+   new Paragraph({text:'顧客共有候補・提出未承認。選択された確認済み情報の要約です。期待する変化や改善案の実施結果を証明するものではありません。'})];
+ for(const entry of projection.entries){
+   const indent={left:720,right:720};
+   children.push(new Paragraph({heading:HeadingLevel.HEADING_2,keepNext:true,keepLines:true,indent,
+       text:`${entry.label}｜${entry.kind==='FACT'?'確認済み事実':'確認済み根拠'}`}),
+     new Paragraph({keepNext:true,keepLines:true,indent,children:[new TextRun({text:entry.statement,...run})]}),
+     new Paragraph({keepNext:true,keepLines:true,indent,text:`取得元：${entry.sourceDescription}　確認日：${entry.confirmedDate}`}),
+     new Paragraph({keepLines:true,indent,text:`関連する検討項目：${entry.appliesTo.join('、')}`}));
  }
  return Packer.toBuffer(new Document({styles:{default:{document:{run:{...run,size:22}},heading1:{run},heading2:{run}}},
    sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1134,right:1134,bottom:1134,left:1134}}},children}]}));

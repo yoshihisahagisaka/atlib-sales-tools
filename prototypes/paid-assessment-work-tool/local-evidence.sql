@@ -39,7 +39,7 @@ ALTER TABLE public.paid_assessment_local_evidence_revision_v1 ENABLE ROW LEVEL S
 ALTER TABLE public.paid_assessment_local_evidence_revision_v1 FORCE ROW LEVEL SECURITY;
 CREATE POLICY assessment_local_evidence_read ON public.paid_assessment_local_evidence_revision_v1 FOR SELECT USING(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL' AND
- current_setting('atlib.assessment_permission',true) IN ('WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE'));
+ current_setting('atlib.assessment_permission',true) IN ('WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'));
 CREATE POLICY assessment_local_evidence_write ON public.paid_assessment_local_evidence_revision_v1 FOR INSERT WITH CHECK(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND actor_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL' AND
  ((action='RECORDED' AND current_setting('atlib.assessment_permission',true)='EVIDENCE_RECORD') OR (action='CONFIRMED' AND current_setting('atlib.assessment_permission',true)='EVIDENCE_CONFIRM') OR (action='REVOKED' AND current_setting('atlib.assessment_permission',true)='EVIDENCE_REVOKE')));

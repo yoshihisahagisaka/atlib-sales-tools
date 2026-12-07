@@ -9,6 +9,11 @@ import {renderPaidAssessmentWordDraft,renderPaidAssessmentCustomerWordCandidate}
 import {buildCustomerDisclosure} from '../src/domain/paidAssessmentCustomerDisclosure';
 import {strFromU8,unzipSync} from 'fflate';
 import {renderPaidAssessmentExecutiveSlidesDraft} from '../src/services/paidAssessmentExecutiveSlidesDraft';
+import {buildCustomerEvidenceBookProjection,convertAssessmentPdf,renderCustomerEvidenceBookDocx} from '../src/services/assessmentStandalonePdf';
+import JSZip from 'jszip';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {createIsolatedAssessmentPdfConverter} from './support/assessmentIsolatedPdfConverter';
 const actor='22222222-2222-4222-8222-222222222222';
 test('standalone local evidence supports existing nine-option/three-scenario model without Core references',async()=>{
   const f=createAssessmentModelCase(),records=new Map<string,LocalAssessmentConfirmation>();
@@ -49,11 +54,29 @@ test('standalone local evidence supports existing nine-option/three-scenario mod
   const selections=reviewed.confirmation.references.map(reference=>({reference,sourceDescription:'確認済み調査記録'}));
   const disclosure=await buildCustomerDisclosure(current,selections,reader);
   const customer=await renderPaidAssessmentCustomerWordCandidate(current.assessment,current.layout,disclosure.projection);
+  const evidenceBook=await renderCustomerEvidenceBookDocx(buildCustomerEvidenceBookProjection(
+    current.assessment,current.layout,disclosure.projection));
+  const evidenceXml=await (await JSZip.loadAsync(evidenceBook)).file('word/document.xml')!.async('string');
   const xml=strFromU8(unzipSync(new Uint8Array(customer.bytes))['word/document.xml']!);
   for(const amount of ['3,215,000円','5,635,000円','7,195,000円'])assert.ok(xml.includes(amount));
   assert.ok(xml.includes('根拠01'));assert.ok(!xml.includes('内部確認用・未承認'));
   assert.ok(!xml.includes('ASSESSMENT_VERIFIED_REFERENCE'));assert.ok(!xml.includes('内部追跡'));
   for(const reference of reviewed.confirmation.references)assert.ok(!xml.includes(reference.id));
+  assert.ok(evidenceXml.includes('顧客共有候補'));assert.ok(evidenceXml.includes('根拠01'));
+  assert.ok(evidenceXml.includes('確認済み調査記録'));
+  assert.ok(!evidenceXml.includes('ASSESSMENT_VERIFIED_REFERENCE'));
+  for(const reference of reviewed.confirmation.references)assert.ok(!evidenceXml.includes(reference.id));
+  const acceptanceOutput=process.env.ASSESSMENT_CUSTOMER_ACCEPTANCE_OUTPUT;
+  if(acceptanceOutput){
+    mkdirSync(acceptanceOutput,{recursive:true});
+    writeFileSync(path.join(acceptanceOutput,'assessment-customer-candidate.docx'),customer.bytes);
+    writeFileSync(path.join(acceptanceOutput,'assessment-customer-evidence-book.docx'),evidenceBook);
+    const converter=await createIsolatedAssessmentPdfConverter();
+    const reportPdf=await convertAssessmentPdf(converter,customer.bytes);
+    const evidencePdf=await convertAssessmentPdf(converter,evidenceBook);
+    writeFileSync(path.join(acceptanceOutput,'assessment-customer-candidate.pdf'),reportPdf.bytes);
+    writeFileSync(path.join(acceptanceOutput,'assessment-customer-evidence-book.pdf'),evidencePdf.bytes);
+  }
   assert.equal(customer.customerReleaseAllowed,false);
   await assert.rejects(buildCustomerDisclosure(current,selections.slice(1),reader),/MATERIAL_REFERENCE_MISSING/);
   await assert.rejects(renderPaidAssessmentCustomerWordCandidate(current.assessment,current.layout,{...disclosure.projection}),/NOT_BOUND/);

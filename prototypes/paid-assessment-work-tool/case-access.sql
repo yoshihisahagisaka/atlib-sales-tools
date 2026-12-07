@@ -16,7 +16,7 @@ CREATE TABLE public.paid_assessment_case_assignment_v1(
   subject TEXT NOT NULL CHECK(length(subject) BETWEEN 1 AND 255),
   factact_actor_id UUID,
   permissions TEXT[] NOT NULL CHECK(cardinality(permissions)>0 AND
-    permissions <@ ARRAY['WORK_READ','WORK_WRITE','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE']::TEXT[] AND array_position(permissions,NULL) IS NULL),
+    permissions <@ ARRAY['WORK_READ','WORK_WRITE','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVOKE','EVIDENCE_REVIEW','DELIVERABLE_RESERVE','DELIVERABLE_GENERATE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_RETURN','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_SUPERSEDE','DELIVERABLE_RELEASE']::TEXT[] AND array_position(permissions,NULL) IS NULL),
   effective_from TIMESTAMPTZ NOT NULL, effective_until TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ, approved_by TEXT NOT NULL CHECK(btrim(approved_by)<>''), approved_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY(case_id,principal_id), UNIQUE(case_id,issuer,subject),
@@ -87,7 +87,7 @@ BEGIN
   -- Workspace mutators. Only after real assignment and operation resolution.
   -- The definer owns (or has approved lock privilege on) the shared case;
   -- runtime needs no blanket UPDATE grant to execute a formal source read.
-  IF p_permission IN ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE') THEN
+  IF p_permission IN ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE') THEN
     PERFORM c.id FROM public.it_management_diagnosis_case_v2 c WHERE c.id=p_case FOR UPDATE;
     IF NOT FOUND THEN RETURN; END IF;
   END IF;

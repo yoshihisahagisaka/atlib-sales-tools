@@ -43,6 +43,17 @@ export class AssessmentStoredArtifactRepo{
     assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_APPROVE_INTERNAL');
     return this.load(caseId,artifactId);
   }
+  /** Exact immutable bytes for the customer package transaction. Customer
+   * candidate creation, approval and release remain distinct operations. */
+  async forCustomerPackage(caseId:string,artifactId:string){
+    const permission=this.access.permission;
+    if(permission!=='DELIVERABLE_RECONCILE'&&permission!=='DELIVERABLE_APPROVE_INTERNAL'&&permission!=='DELIVERABLE_RELEASE')
+      stop('ASSESSMENT_CUSTOMER_ARTIFACT_ACCESS_DENIED');
+    assertAssessmentCaseAccess(this.client,this.access,permission);
+    const current=await this.load(caseId,artifactId);
+    const bytes=await this.store.read(target(current.artifact),current.location);
+    return {...current,bytes};
+  }
   /** Manifest binding is authoritative for the exact review revision, even
    * when two review revisions have identical source/analysis hashes. */
   async assertStandaloneApprovalBinding(artifactId:string,reviewId:string,payloadHash:string){
