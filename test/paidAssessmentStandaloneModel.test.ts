@@ -5,7 +5,9 @@ import {contentHash} from '../src/domain/diagnosisReport';
 import {localAssessmentReference,localAssessmentConfirmationSchema,buildLocalAssessmentPresentation,type LocalAssessmentConfirmation} from '../src/domain/paidAssessmentLocalEvidence';
 import {createAssessmentModelCase} from './fixtures/assessmentModelCase';
 import type {WorkspaceReviewInput} from '../src/domain/paidAssessmentWorkspaceReviewBridge';
-import {renderPaidAssessmentWordDraft} from '../src/services/paidAssessmentWordDraft';
+import {renderPaidAssessmentWordDraft,renderPaidAssessmentCustomerWordCandidate} from '../src/services/paidAssessmentWordDraft';
+import {buildCustomerDisclosure} from '../src/domain/paidAssessmentCustomerDisclosure';
+import {strFromU8,unzipSync} from 'fflate';
 import {renderPaidAssessmentExecutiveSlidesDraft} from '../src/services/paidAssessmentExecutiveSlidesDraft';
 const actor='22222222-2222-4222-8222-222222222222';
 test('standalone local evidence supports existing nine-option/three-scenario model without Core references',async()=>{
@@ -43,6 +45,18 @@ test('standalone local evidence supports existing nine-option/three-scenario mod
   const word=await renderPaidAssessmentWordDraft(reviewed.assessment,reviewed.layout);
   const ppt=await renderPaidAssessmentExecutiveSlidesDraft({assessment:reviewed.assessment,slides:[]},reviewed.layout);
   assert.ok(word.bytes.length>0&&ppt.bytes.length>0);
+  const current={...reviewed,caseId:f.preparation.caseId,reviewId:randomUUID(),revision:1,payloadHash:contentHash(input)};
+  const selections=reviewed.confirmation.references.map(reference=>({reference,sourceDescription:'確認済み調査記録'}));
+  const disclosure=await buildCustomerDisclosure(current,selections,reader);
+  const customer=await renderPaidAssessmentCustomerWordCandidate(current.assessment,current.layout,disclosure.projection);
+  const xml=strFromU8(unzipSync(new Uint8Array(customer.bytes))['word/document.xml']!);
+  for(const amount of ['3,215,000円','5,635,000円','7,195,000円'])assert.ok(xml.includes(amount));
+  assert.ok(xml.includes('根拠01'));assert.ok(!xml.includes('内部確認用・未承認'));
+  assert.ok(!xml.includes('ASSESSMENT_VERIFIED_REFERENCE'));assert.ok(!xml.includes('内部追跡'));
+  for(const reference of reviewed.confirmation.references)assert.ok(!xml.includes(reference.id));
+  assert.equal(customer.customerReleaseAllowed,false);
+  await assert.rejects(buildCustomerDisclosure(current,selections.slice(1),reader),/MATERIAL_REFERENCE_MISSING/);
+  await assert.rejects(renderPaidAssessmentCustomerWordCandidate(current.assessment,current.layout,{...disclosure.projection}),/NOT_BOUND/);
   // An exact referenced fact cannot be silently replaced or revoked.
   const ref=reviewed.confirmation.references[0]!;
   records.delete(ref.id);
