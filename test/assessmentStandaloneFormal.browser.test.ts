@@ -16,7 +16,9 @@ import {StaffAuthService} from '../src/services/staffAuthService';
 import {requireStaffAuth} from '../src/middleware/staffAuth';
 import {assertAssessmentCaseAccess,withLocalAssessmentCaseAccess,type AssessmentCaseAccess} from '../src/services/assessmentCaseAccess';
 import {AssessmentStoredArtifactRepo} from '../src/services/assessmentStoredArtifactRepo';
-import type {PreparationSelectionView} from '../src/services/paidAssessmentPreparationSelectionRepo';
+import {PaidAssessmentPreparationSelectionRepo,type PreparationSelectionView} from '../src/services/paidAssessmentPreparationSelectionRepo';
+import {AssessmentWorkspaceDraftRepo} from '../src/services/assessmentWorkspaceDraftRepo';
+import {seedRealAssessmentSource} from './support/assessmentRealSourceFixture';
 import type {StoredWorkspaceDraft} from '../src/services/assessmentWorkspaceDraftRepo';
 import {assessmentArtifactKey,type AssessmentArtifactLocation,type AssessmentArtifactStore,type AssessmentArtifactTarget} from '../src/services/assessmentArtifactStorage';
 import {createAssessmentModelCase} from './fixtures/assessmentModelCase';
@@ -24,7 +26,8 @@ import {createAssessmentModelCase} from './fixtures/assessmentModelCase';
 const connectionString=process.env.ASSESSMENT_FORMAL_PG_URL;
 const run=connectionString?test:test.skip;
 const livePdf=process.env.ASSESSMENT_FORMAL_LIVE_PDF==='1';
-const selectionId='99999999-9999-4999-8999-999999999999';
+const fixtureSelectionId='99999999-9999-4999-8999-999999999999';
+const realSource=process.env.ASSESSMENT_FORMAL_REAL_SOURCE==='1';
 const author={email:'author@example.test',subject:'assessment-ui-author'};
 const approver={email:'approver@example.test',subject:'assessment-ui-approver'};
 
@@ -52,8 +55,31 @@ async function fillAll(page:Page,label:string,value:string){
 }
 
 run('existing consultant UI completes formal text evidence, review, immutable artifacts, separate approval and download on desktop/mobile',async()=>{
-  const fixture=createAssessmentModelCase(),caseId=fixture.preparation.caseId,workspaceHash=contentHash(fixture.snapshot);
-  const saved:StoredWorkspaceDraft={version:1,selectionId,selectionVersion:1,snapshot:fixture.snapshot};
+  const pool=new Pool({connectionString:connectionString!});
+  let seeded:Awaited<ReturnType<typeof seedRealAssessmentSource>>|undefined;
+  try{
+    if(realSource){
+      const ownerUrl=process.env.ASSESSMENT_REAL_SOURCE_OWNER_PG_URL;
+      if(!ownerUrl)throw Error('ISOLATED_SOURCE_OWNER_REQUIRED');
+      const owner=new Pool({connectionString:ownerUrl});
+      try{
+        const runtime=await pool.query<{name:string;superuser:boolean;bypass:boolean;can_update:boolean}>(`SELECT current_database() AS name,
+          r.rolsuper AS superuser,r.rolbypassrls AS bypass,has_table_privilege(current_user,'public.it_management_diagnosis_case_v2','UPDATE') AS can_update
+          FROM pg_roles r WHERE r.rolname=current_user`);
+        const name=runtime.rows[0]?.name;
+        assert.match(name??'',/^assessment_(?:test|acceptance|isolated)_[a-z0-9_]+$/);
+        assert.equal((await owner.query('SELECT current_database() AS name')).rows[0]?.name,name);
+        assert.deepEqual(runtime.rows[0],{name,superuser:false,bypass:false,can_update:false});
+        seeded=await seedRealAssessmentSource(owner,author.subject,['WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_APPROVE_INTERNAL']);
+        await owner.query(`INSERT INTO public.paid_assessment_case_assignment_v1(case_id,principal_id,issuer,subject,permissions,effective_from,approved_by,approved_at)
+          VALUES($1,$2,'https://accounts.google.com',$3,$4::text[],clock_timestamp()-interval '1 minute',$5,clock_timestamp())`,
+          [seeded.caseId,randomUUID(),approver.subject,['WORK_READ','DELIVERABLE_READ','DELIVERABLE_APPROVE_INTERNAL'],seeded.actor]);
+      }finally{await owner.end();}
+    }
+  }catch(e){await pool.end();throw e;}
+  const fixture=seeded?.model??createAssessmentModelCase(),caseId=seeded?.caseId??fixture.preparation.caseId;
+  const saved:StoredWorkspaceDraft=seeded?.saved??{version:1,selectionId:fixtureSelectionId,selectionVersion:1,snapshot:fixture.snapshot};
+  const selectionId=saved.selectionId,workspaceHash=contentHash(saved.snapshot);
   const view:PreparationSelectionView={customerLabel:fixture.company,saved:{id:selectionId,sourceCaseId:caseId,handoffId:fixture.handoff.id,
     version:1,selection:fixture.selection,selectionHash:contentHash(fixture.selection),createdByUserId:'fixture',createdAt:'2026-12-06T00:00:00.000Z'},
     preparation:fixture.preparation,agenda:fixture.agenda};
@@ -68,14 +94,34 @@ run('existing consultant UI completes formal text evidence, review, immutable ar
       check(client,access);assert.deepEqual(expected,{selectionId,selectionVersion:1,workspaceVersion:1,workspaceHash});return {view,workspace:saved};
     },
   };
+  const actualPreparation=new PaidAssessmentPreparationSelectionRepo(pool);
+  const actualWorkspace=new AssessmentWorkspaceDraftRepo(actualPreparation,{list:async()=>[]});
   const converter=livePdf?await createIsolatedAssessmentPdfConverter():undefined;
   const total=livePdf?4:2;
-  const store=new IsolatedCreateOnlyStore(),pool=new Pool({connectionString:connectionString!}),auth=new StaffAuthService('isolated-acceptance-secret-at-least-32-bytes');
+  const store=new IsolatedCreateOnlyStore(),auth=new StaffAuthService('isolated-acceptance-secret-at-least-32-bytes');
   const app=express();app.use(express.json({limit:'1mb'}));app.use(cookieParser());app.use(requireStaffAuth(auth));
   const server=app.listen(0,'127.0.0.1');if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
   const address=server.address() as AddressInfo,origin=`http://127.0.0.1:${address.port}`;
-  app.use('/api/admin/it-management-kaizen/workspace',createAdminAssessmentWorkspaceRouter(preparation,{list:async()=>[]},drafts));
-  app.use('/api/admin/it-management-kaizen/formal',createAdminAssessmentFormalRouter({pool,preparation,workspace,expectedOrigin:origin,
+  if(realSource){
+    // Test-only read composition for the existing editor. The formal API below
+    // uses the actual repos directly. Never mount this adapter in production.
+    // Legacy write/output/rebind routes are deliberately disabled, not granted
+    // broad SQL UPDATE or authorized by staff email alone.
+    app.use('/api/admin/it-management-kaizen/workspace',(req,res,next)=>{
+      if(!((req.method==='GET'&&/^\/[^/]+\/(context|draft)$/.test(req.path))||
+        (req.method==='POST'&&/^\/[^/]+\/themes$/.test(req.path)))){
+        res.status(403).json({error:'ISOLATED_LEGACY_OPERATION_DISABLED'});return;
+      }
+      const read=(id:string)=>withLocalAssessmentCaseAccess(pool,id,req.staffIdentity,'WORK_READ',(client,access)=>
+        actualWorkspace.readAuthorizedCurrent(client,access,actualPreparation,{selectionId:saved.selectionId,selectionVersion:saved.selectionVersion,workspaceVersion:saved.version}));
+      const actualRead={latest:async(id:string)=>(await read(id)).view};
+      const actualDraftRead={latest:async(id:string)=>(await read(id)).workspace,
+        save:async()=>{throw Error('ISOLATED_LEGACY_WRITE_DISABLED');}};
+      return createAdminAssessmentWorkspaceRouter(actualRead,{list:async()=>[]},actualDraftRead)(req,res,next);
+    });
+  }else app.use('/api/admin/it-management-kaizen/workspace',createAdminAssessmentWorkspaceRouter(preparation,{list:async()=>[]},drafts));
+  app.use('/api/admin/it-management-kaizen/formal',createAdminAssessmentFormalRouter({pool,preparation:realSource?actualPreparation:preparation,
+    workspace:realSource?actualWorkspace:workspace,expectedOrigin:origin,
     enableLocalTextEvidence:true,enableStandaloneReview:true,standaloneArtifactStore:store,standalonePdfConverter:converter}));
   app.use(express.static(path.resolve(__dirname,'../public')));
   const playwrightEndpoint=process.env.ASSESSMENT_PLAYWRIGHT_WS_ENDPOINT;
