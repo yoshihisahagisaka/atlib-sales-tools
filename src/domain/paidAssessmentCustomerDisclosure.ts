@@ -15,7 +15,7 @@ type Review={caseId:string;reviewId:string;revision:number;payloadHash:string;as
  confirmation:{caseId:string;references:LocalAssessmentReference[]}};
 const trusted=new WeakMap<CustomerDisclosureProjection,{layout:WorkspacePresentationLayout;input:DeliverableProjectionInput;hash:string}>();
 const key=(r:LocalAssessmentReference)=>contentHash(r);
-const fail=(code:string):never=>{throw new TypeError(code);};
+function fail(code:string):never{throw new TypeError(code);}
 // Supplementary guard only: exact-byte human disclosure review remains mandatory.
 // Do not mutate text to make it pass or silently hide material claims.
 function checkText(v:string){
@@ -61,10 +61,10 @@ export async function buildCustomerDisclosure(review:Review,selection:CustomerDi
   if(!label)return null;
   const set=uses.get(label)??new Set<string>();set.add(usage);uses.set(label,set);return label;
  }
- const reviewed=review.layout.reviewed;
- const analysisLabels=review.assessment.gaps.items.map(g=>{
-  const display=reviewed.analysis.find(a=>a.id===g.id);
-  if(!display)fail('ASSESSMENT_CUSTOMER_ANALYSIS_MISMATCH');
+ const reviewed=review.layout.reviewed;if(!reviewed)fail('ASSESSMENT_CUSTOMER_REVIEW_REQUIRED');
+ const analysisLabels=reviewed.analysis.map(display=>{
+  const g=review.assessment.gaps.items.find(item=>item.id===display.id);
+  if(!g)fail('ASSESSMENT_CUSTOMER_ANALYSIS_MISMATCH');
   const refs=[g.current.source,...review.assessment.causes.hypotheses.filter(c=>c.gapId===g.id).flatMap(c=>c.evidence.map(e=>e.source))];
   return [...new Set(refs.map(s=>cite(s,display!.label)).filter((s):s is string=>s!==null))];
  });

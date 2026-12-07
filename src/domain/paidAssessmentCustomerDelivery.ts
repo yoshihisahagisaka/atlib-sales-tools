@@ -53,6 +53,7 @@ export function buildCustomerReleaseAuthorization(input:{
   if(matches.length!==1)stop('ASSESSMENT_CUSTOMER_RELEASE_ARTIFACT_SET_MISMATCH');
   const current=matches[0]!,a=validateStoredDeliverableArtifact(current.artifact);
   if(a.caseId!==p.caseId||a.version!==ref.version||a.format!==ref.format||a.status!=='INTERNALLY_APPROVED'||
+    a.generatedBy!==p.authorId||a.events.at(-1)?.actor!==approval.approvedBy||
     a.generatedBy===a.events.at(-1)?.actor||a.artifactSha256!==ref.sha256||current.generation!==ref.generation||
     !(current.bytes instanceof Uint8Array)||current.bytes.byteLength!==ref.sizeBytes||
     createHash('sha256').update(current.bytes).digest('hex')!==ref.sha256||
