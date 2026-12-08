@@ -3,7 +3,7 @@ import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import {contentHash} from '../domain/diagnosisReport';
 import {buildCustomerReleaseAuthorization,customerApprovalSchema,customerCandidateSchema,customerReleaseCommandSchema,
-  type CustomerCandidate} from '../domain/paidAssessmentCustomerDelivery';
+  buildCustomerDeliveryOutcome,customerDeliveryOutcomeCommandSchema,type CustomerCandidate} from '../domain/paidAssessmentCustomerDelivery';
 import {assertLocalAssessmentCaseAccess,type LocalAssessmentCaseAccess} from './assessmentCaseAccess';
 import type {AssessmentArtifactStore} from './assessmentArtifactStorage';
 import {AssessmentStoredArtifactRepo} from './assessmentStoredArtifactRepo';
@@ -77,6 +77,11 @@ export class AssessmentCustomerDeliveryRepo{
     const artifacts=new AssessmentStoredArtifactRepo(this.client,this.access,this.store);
     for(let i=0;i<refs.length;i++){
       const ref=refs[i]!,current=await artifacts.forCustomerPackage(candidate.caseId,ref.artifactId),a=current.artifact;
+      const origin=await this.client.query<{purpose:string;review_payload_hash:string;disclosure_hash:string|null;derivation_json:unknown}>(`SELECT purpose,review_payload_hash,disclosure_hash,derivation_json
+        FROM public.paid_assessment_standalone_artifact_command_v1 WHERE artifact_id=$1 AND case_id=$2`,[ref.artifactId,candidate.caseId]);
+      const o=origin.rows[0];
+      if(origin.rows.length!==1||!o||o.purpose!=='CUSTOMER_CANDIDATE'||o.review_payload_hash!==candidate.reviewPayloadHash||
+        o.disclosure_hash!==candidate.disclosureHash)stop('ASSESSMENT_CUSTOMER_ARTIFACT_PURPOSE_MISMATCH');
       buildStandaloneReviewAuthority({artifact:a,review,authenticatedActor:this.access.principal_id,serverAt:await this.now(),permissions:[]});
       if(a.status!=='INTERNALLY_APPROVED'||a.generatedBy!==candidate.authorId||a.version!==ref.version||a.format!==ref.format||
         a.artifactSha256!==ref.sha256||current.location.generation!==ref.generation||current.location.sizeBytes!==ref.sizeBytes||
@@ -170,5 +175,24 @@ export class AssessmentCustomerDeliveryRepo{
       VALUES($1,$2,2,$3,'RELEASE_AUTHORIZED',$4,$5::jsonb,$6)`,[randomUUID(),p.candidateId,command.requestId,
       this.access.principal_id,JSON.stringify(json),event.at]);
     return json;
+  }
+
+  async recordDeliveryOutcome(candidateIdInput:string,commandInput:unknown){
+    assertLocalAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_RELEASE');
+    const command=customerDeliveryOutcomeCommandSchema.parse(commandInput),loaded=await this.load(candidateIdInput),candidate=loaded.candidate;
+    const releaseResult=await this.client.query<EventRow>(`SELECT request_id,event_json,created_at FROM public.paid_assessment_customer_delivery_event_v1
+      WHERE candidate_id=$1 AND sequence=2 AND action='RELEASE_AUTHORIZED'`,[candidate.candidateId]);
+    const row=releaseResult.rows[0];if(!row)stop('ASSESSMENT_CUSTOMER_RELEASE_REQUIRED');
+    const release=z.object({action:z.literal('RELEASE_AUTHORIZED'),requestId:uuid,candidateId:uuid,candidateHash:hash,caseId:uuid,
+      actorId:uuid,at:z.string().datetime(),recipientId:uuid,method:z.enum(['AUTHORIZED_SECURE_TRANSFER','IN_PERSON']),reason:z.string(),
+      deliverables:z.array(z.unknown()).length(2),deliveryRecorded:z.literal(false)}).passthrough().parse(row.event_json);
+    const event=buildCustomerDeliveryOutcome({candidate,release:release as ReturnType<typeof buildCustomerReleaseAuthorization>,command,
+      current:{principalId:this.access.principal_id,permission:'DELIVERABLE_RELEASE',serverAt:await this.now()}});
+    const found=await this.existing(command.requestId,event);if(found)return found;
+    await this.client.query(`INSERT INTO public.paid_assessment_customer_delivery_event_v1
+      (id,candidate_id,sequence,request_id,action,actor_id,event_json,created_at)
+      VALUES($1,$2,3,$3,$4,$5,$6::jsonb,$7)`,[randomUUID(),candidate.candidateId,command.requestId,event.action,
+      this.access.principal_id,JSON.stringify(event),event.at]);
+    return event;
   }
 }

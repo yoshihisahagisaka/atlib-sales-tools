@@ -18,6 +18,31 @@ export const customerApprovalSchema=z.object({candidateId:uuid,candidateHash:has
  disclosureReviewed:z.literal(true),visualQualityReviewed:z.literal(true)}).strict();
 export const customerReleaseCommandSchema=z.object({requestId:uuid,expectedCandidateHash:hash,
  recipientId:uuid,method:z.enum(['AUTHORIZED_SECURE_TRANSFER','IN_PERSON']),reason:z.string().trim().min(1).max(2000)}).strict();
+const customerDeliveryEvidenceSchema=z.object({kind:z.enum(['SECURE_TRANSFER_RECEIPT','IN_PERSON_ACKNOWLEDGEMENT']),
+ id:z.string().trim().min(1).max(500),sha256:hash}).strict();
+export const customerDeliveryOutcomeCommandSchema=z.union([
+ z.object({action:z.literal('DELIVERY_RECORDED'),requestId:uuid,expectedCandidateHash:hash,
+  evidence:customerDeliveryEvidenceSchema}).strict(),
+ z.object({action:z.literal('DELIVERY_OUTCOME_UNKNOWN'),requestId:uuid,expectedCandidateHash:hash,
+  reason:z.string().trim().min(1).max(2000)}).strict(),
+]);
+export function buildCustomerDeliveryOutcome(input:{candidate:CustomerCandidate;release:ReturnType<typeof buildCustomerReleaseAuthorization>;
+ command:z.infer<typeof customerDeliveryOutcomeCommandSchema>;current:{principalId:string;permission:'DELIVERABLE_RELEASE';serverAt:string}}){
+ const candidate=customerCandidateSchema.parse(input.candidate),command=customerDeliveryOutcomeCommandSchema.parse(input.command),release=input.release;
+ const stop=(why:string):never=>{throw new TypeError(why);};
+ const candidateHash=contentHash(candidate);
+ if(input.current.permission!=='DELIVERABLE_RELEASE'||!uuid.safeParse(input.current.principalId).success||input.current.principalId!==release.actorId)
+  stop('ASSESSMENT_CUSTOMER_DELIVERY_AUTHORITY_DENIED');
+ if(command.expectedCandidateHash!==candidateHash||release.candidateId!==candidate.candidateId||release.candidateHash!==candidateHash)
+  stop('ASSESSMENT_CUSTOMER_DELIVERY_STALE');
+ const at=date.parse(input.current.serverAt);
+ if(Date.parse(at)<Date.parse(release.at))stop('ASSESSMENT_CUSTOMER_DELIVERY_TIME_INVALID');
+ const common={action:command.action,requestId:command.requestId,candidateId:candidate.candidateId,candidateHash,
+  caseId:candidate.caseId,actorId:input.current.principalId,at,recipientId:release.recipientId,method:release.method,
+  deliverables:release.deliverables};
+ return command.action==='DELIVERY_RECORDED'?{...common,evidence:command.evidence,deliveryRecorded:true as const}:
+  {...common,reason:command.reason,deliveryRecorded:false as const};
+}
 type Command=z.infer<typeof customerReleaseCommandSchema>;
 type ApprovedArtifact={artifact:DeliverableArtifact;generation:string;bytes:Uint8Array};
 /** Trusted server-only validation contract. All current data must come from

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {contentHash} from '../src/domain/diagnosisReport';
-import {buildCustomerReleaseAuthorization,customerCandidateSchema} from '../src/domain/paidAssessmentCustomerDelivery';
+import {buildCustomerDeliveryOutcome,buildCustomerReleaseAuthorization,customerCandidateSchema} from '../src/domain/paidAssessmentCustomerDelivery';
 import type {DeliverableArtifact} from '../src/domain/paidAssessmentDeliverableReview';
 test('two-person approval and separate release action; no editable original or implicit delivery',()=>{
  const author=randomUUID(),approver=randomUUID(),caseId=randomUUID(),reviewId=randomUUID(),recipientId=randomUUID(),candidateId=randomUUID();
@@ -29,4 +29,14 @@ test('two-person approval and separate release action; no editable original or i
  assert.throws(()=>buildCustomerReleaseAuthorization({...input,current:{...input.current,reviewRevision:2}}),/STALE/);
  assert.throws(()=>buildCustomerReleaseAuthorization({...input,current:{...input.current,recipientActive:false}}),/RECIPIENT_DENIED/);
  assert.throws(()=>buildCustomerReleaseAuthorization({...input,artifacts:[docx,{...pdf,bytes:Buffer.from('tampered')},book]}),/ARTIFACT_MISMATCH/);
+ const delivered=buildCustomerDeliveryOutcome({candidate,release:event,command:{action:'DELIVERY_RECORDED',requestId:randomUUID(),
+  expectedCandidateHash:candidateHash,evidence:{kind:'SECURE_TRANSFER_RECEIPT',id:'receipt-1',sha256:hash}},
+  current:{principalId:approver,permission:'DELIVERABLE_RELEASE',serverAt:'2026-12-07T03:00:00Z'}});
+ assert.equal(delivered.deliveryRecorded,true);assert.equal(delivered.evidence.sha256,hash);
+ const unknown=buildCustomerDeliveryOutcome({candidate,release:event,command:{action:'DELIVERY_OUTCOME_UNKNOWN',requestId:randomUUID(),
+  expectedCandidateHash:candidateHash,reason:'transfer response unavailable'},current:{principalId:approver,permission:'DELIVERABLE_RELEASE',serverAt:'2026-12-07T03:00:00Z'}});
+ assert.equal(unknown.deliveryRecorded,false);
+ assert.throws(()=>buildCustomerDeliveryOutcome({candidate,release:event,command:{action:'DELIVERY_RECORDED',requestId:randomUUID(),
+  expectedCandidateHash:candidateHash,evidence:{kind:'SECURE_TRANSFER_RECEIPT',id:'receipt-1',sha256:hash}},
+  current:{principalId:author,permission:'DELIVERABLE_RELEASE',serverAt:'2026-12-07T03:00:00Z'}}),/AUTHORITY_DENIED/);
 });

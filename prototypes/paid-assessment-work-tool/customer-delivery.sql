@@ -56,7 +56,14 @@ BEGIN
     OR NEW.event_json->>'recipientId' IS NULL OR NEW.event_json->>'method' IS NULL OR NEW.event_json->>'method' NOT IN ('AUTHORIZED_SECURE_TRANSFER','IN_PERSON')
     THEN RAISE EXCEPTION 'Invalid customer release authorization';END IF;
   ELSIF p.action='RELEASE_AUTHORIZED' THEN
-   IF NEW.action NOT IN ('DELIVERY_RECORDED','DELIVERY_OUTCOME_UNKNOWN') THEN RAISE EXCEPTION 'Invalid customer delivery outcome';END IF;
+   IF NEW.action NOT IN ('DELIVERY_RECORDED','DELIVERY_OUTCOME_UNKNOWN')
+    OR NEW.actor_id<>p.actor_id OR NEW.event_json->>'candidateHash' IS DISTINCT FROM c.candidate_hash
+    OR NEW.event_json->>'recipientId' IS DISTINCT FROM p.event_json->>'recipientId'
+    OR NEW.event_json->>'method' IS DISTINCT FROM p.event_json->>'method'
+    OR (NEW.action='DELIVERY_RECORDED' AND (NEW.event_json#>>'{evidence,kind}' NOT IN ('SECURE_TRANSFER_RECEIPT','IN_PERSON_ACKNOWLEDGEMENT')
+      OR NEW.event_json#>>'{evidence,id}' IS NULL OR NEW.event_json#>>'{evidence,sha256}' !~ '^[0-9a-f]{64}$'))
+    OR (NEW.action='DELIVERY_OUTCOME_UNKNOWN' AND NULLIF(NEW.event_json->>'reason','') IS NULL)
+   THEN RAISE EXCEPTION 'Invalid customer delivery outcome';END IF;
   ELSE RAISE EXCEPTION 'Terminal customer delivery state';END IF;
  END IF;
  RETURN NEW;
@@ -103,7 +110,7 @@ CREATE POLICY assessment_customer_event_insert ON public.paid_assessment_custome
    WHERE c.id=paid_assessment_customer_delivery_event_v1.candidate_id
    AND c.case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID)
  AND ((action='APPROVED_INTERNAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_APPROVE_INTERNAL') OR
-  (action='RELEASE_AUTHORIZED' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RELEASE')));
+  (action IN ('RELEASE_AUTHORIZED','DELIVERY_RECORDED','DELIVERY_OUTCOME_UNKNOWN') AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RELEASE')));
 REVOKE ALL ON FUNCTION public.validate_assessment_customer_delivery_event() FROM PUBLIC;
 -- Policies define the accepted operation boundary, but no Runtime table grant
 -- is issued in this unnumbered candidate. Individual migration/grant approval
