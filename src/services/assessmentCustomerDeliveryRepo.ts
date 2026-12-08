@@ -18,6 +18,9 @@ import {assessmentPdfLineageSchema} from './assessmentStandalonePdf';
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const disclosureSchema=z.object({disclosureHash:hash,selection:customerDisclosureSelectionSchema}).strict();
 const recipientSchema=z.object({recipientId:uuid,recipientActive:z.literal(true),allowedMethods:z.array(z.enum(['AUTHORIZED_SECURE_TRANSFER','IN_PERSON'])).min(1).max(2)}).strict();
+export type CustomerDeliveryEvidenceVerifier=(input:{id:string;kind:'SECURE_TRANSFER_RECEIPT'|'IN_PERSON_ACKNOWLEDGEMENT';candidateId:string;
+ recipientId:string;method:'AUTHORIZED_SECURE_TRANSFER'|'IN_PERSON';deliverableSha256s:readonly string[]})=>Promise<{
+ bytes:Uint8Array;candidateId:string;recipientId:string;method:'AUTHORIZED_SECURE_TRANSFER'|'IN_PERSON';deliverableSha256s:readonly string[]}>;
 type Dependencies={
   preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>;
   workspace:Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedSnapshot'>;
@@ -26,6 +29,9 @@ type Dependencies={
   // transaction and appropriate lock; no browser values or email matching.
   // Missing real resolver is a STOP. No actual recipient authority here.
   resolveRecipient?:(client:PoolClient,access:LocalAssessmentCaseAccess,recipientId:string)=>Promise<unknown>;
+  // Adapter for the already approved manual receipt/acknowledgement source.
+  // Missing adapter denies DELIVERY_RECORDED; OUTCOME_UNKNOWN remains usable.
+  verifyDeliveryEvidence?:CustomerDeliveryEvidenceVerifier;
 };
 type CandidateRow={candidate_json:unknown;candidate_hash:string;disclosure_json:unknown};
 type EventRow={request_id:string;event_json:unknown;created_at:Date|string};
@@ -214,6 +220,15 @@ export class AssessmentCustomerDeliveryRepo{
     const release=z.object({action:z.literal('RELEASE_AUTHORIZED'),requestId:uuid,candidateId:uuid,candidateHash:hash,caseId:uuid,
       actorId:uuid,at:z.string().datetime(),recipientId:uuid,method:z.enum(['AUTHORIZED_SECURE_TRANSFER','IN_PERSON']),reason:z.string(),
       deliverables:z.array(z.unknown()).length(2),deliveryRecorded:z.literal(false)}).passthrough().parse(row.event_json);
+    if(command.action==='DELIVERY_RECORDED'){
+      if(!this.deps.verifyDeliveryEvidence)stop('ASSESSMENT_CUSTOMER_DELIVERY_EVIDENCE_VERIFIER_REQUIRED');
+      const refs=z.array(z.object({sha256:hash}).passthrough()).length(2).parse(release.deliverables),expected=refs.map(x=>x.sha256);
+      const verified=await this.deps.verifyDeliveryEvidence({id:command.evidence.id,kind:command.evidence.kind,candidateId:candidate.candidateId,
+        recipientId:release.recipientId,method:release.method,deliverableSha256s:expected});
+      if(!(verified.bytes instanceof Uint8Array)||sha(verified.bytes)!==command.evidence.sha256||verified.candidateId!==candidate.candidateId||
+        verified.recipientId!==release.recipientId||verified.method!==release.method||contentHash(verified.deliverableSha256s)!==contentHash(expected))
+        stop('ASSESSMENT_CUSTOMER_DELIVERY_EVIDENCE_MISMATCH');
+    }
     const event=buildCustomerDeliveryOutcome({candidate,release:release as ReturnType<typeof buildCustomerReleaseAuthorization>,command,
       current:{principalId:this.access.principal_id,permission:'DELIVERABLE_RELEASE',serverAt:await this.now()}});
     const found=await this.existing(command.requestId,event);if(found)return found;

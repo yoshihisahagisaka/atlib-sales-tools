@@ -17,6 +17,9 @@ import {buildStandaloneReviewAuthority} from '../services/assessmentStandaloneAr
 import type {AssessmentArtifactStore} from '../services/assessmentArtifactStorage';
 import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema,assertStandaloneDerivativeCurrent} from '../services/assessmentStandaloneArtifactWorkflow';
 import type {AssessmentPdfConverter} from '../services/assessmentStandalonePdf';
+import {AssessmentCustomerDeliveryRepo,type CustomerDeliveryEvidenceVerifier} from '../services/assessmentCustomerDeliveryRepo';
+import {customerApprovalSchema,customerCandidateSchema,customerDeliveryOutcomeCommandSchema,customerReleaseCommandSchema} from '../domain/paidAssessmentCustomerDelivery';
+import {customerDisclosureSelectionSchema} from '../domain/paidAssessmentCustomerDisclosure';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const localRef=z.object({kind:z.literal('ASSESSMENT_VERIFIED_REFERENCE'),id:uuid,version:z.number().int().positive(),hash}).strict();
@@ -52,6 +55,7 @@ export function createAdminAssessmentFormalRouter(deps:{
   standaloneArtifactStore?:AssessmentArtifactStore;
   /** Explicit isolated converter only. PDF commands deny if unavailable. */
   standalonePdfConverter?:AssessmentPdfConverter;
+  customerDeliveryEvidenceVerifier?:CustomerDeliveryEvidenceVerifier;
 }){
   const expectedOrigin=new URL(deps.expectedOrigin).origin;
   const router=Router();
@@ -267,6 +271,50 @@ export function createAdminAssessmentFormalRouter(deps:{
         if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_DOWNLOAD_CONFLICT'});return;}
         reply(res,error);
       }
+    });
+    const customerRepo=(client:Parameters<Parameters<typeof withLocalAssessmentCaseAccess>[4]>[0],access:Parameters<Parameters<typeof withLocalAssessmentCaseAccess>[4]>[1])=>
+      new AssessmentCustomerDeliveryRepo(client,access,privateStore,{preparation:deps.preparation,workspace:deps.workspace,
+        sources:new AssessmentLocalTextSourceRepo(client,access),verifyDeliveryEvidence:deps.customerDeliveryEvidenceVerifier});
+    router.post('/:caseId/customer-candidates',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),body=z.object({candidate:customerCandidateSchema,
+        disclosure:z.object({disclosureHash:hash,selection:customerDisclosureSelectionSchema}).strict()}).strict().safeParse(req.body);
+      if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_CUSTOMER_CANDIDATE_COMMAND'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_RECONCILE',(client,access)=>
+          customerRepo(client,access).insertCandidate(body.data.candidate,body.data.disclosure));
+        res.status(201).json(result);
+      }catch(error){if(error instanceof TypeError){res.status(409).json({error:'CUSTOMER_CANDIDATE_CONFLICT'});return;}reply(res,error);}
+    });
+    router.post('/:caseId/customer-candidates/:candidateId/approve',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),candidateId=uuid.safeParse(req.params.candidateId),body=z.object({requestId:uuid,approval:customerApprovalSchema}).strict().safeParse(req.body);
+      if(!caseId.success||!candidateId.success||!body.success||body.data.approval.candidateId!==candidateId.data){res.status(400).json({error:'INVALID_CUSTOMER_APPROVAL_COMMAND'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_APPROVE_INTERNAL',(client,access)=>
+          customerRepo(client,access).approve(body.data.requestId,body.data.approval));
+        res.json(result);
+      }catch(error){if(error instanceof TypeError){res.status(409).json({error:'CUSTOMER_APPROVAL_CONFLICT'});return;}reply(res,error);}
+    });
+    router.post('/:caseId/customer-candidates/:candidateId/authorize-release',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),candidateId=uuid.safeParse(req.params.candidateId),command=customerReleaseCommandSchema.safeParse(req.body);
+      if(!caseId.success||!candidateId.success||!command.success){res.status(400).json({error:'INVALID_CUSTOMER_RELEASE_COMMAND'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_RELEASE',(client,access)=>
+          customerRepo(client,access).authorizeRelease(candidateId.data,command.data));
+        res.json(result);
+      }catch(error){if(error instanceof TypeError){res.status(409).json({error:'CUSTOMER_RELEASE_CONFLICT'});return;}reply(res,error);}
+    });
+    router.post('/:caseId/customer-candidates/:candidateId/delivery-outcome',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),candidateId=uuid.safeParse(req.params.candidateId),command=customerDeliveryOutcomeCommandSchema.safeParse(req.body);
+      if(!caseId.success||!candidateId.success||!command.success){res.status(400).json({error:'INVALID_CUSTOMER_DELIVERY_OUTCOME'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_RELEASE',(client,access)=>
+          customerRepo(client,access).recordDeliveryOutcome(candidateId.data,command.data));
+        res.status(201).json(result);
+      }catch(error){if(error instanceof TypeError){res.status(409).json({error:'CUSTOMER_DELIVERY_OUTCOME_CONFLICT'});return;}reply(res,error);}
     });
   }
   return router;

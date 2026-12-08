@@ -85,9 +85,11 @@ test('repository appends one manual outcome and returns the immutable event on r
  }};
  const pool={connect:async()=>client};
  const identity={issuer:'https://accounts.google.com' as const,subject:'delivery@example.test'};
- const command={action:'DELIVERY_RECORDED' as const,requestId,expectedCandidateHash:candidateHash,evidence:{kind:'IN_PERSON_ACKNOWLEDGEMENT' as const,id:'ack-1',sha256:hash}};
+ const receipt=Buffer.from('signed in-person acknowledgement'),receiptHash=createHash('sha256').update(receipt).digest('hex');
+ const command={action:'DELIVERY_RECORDED' as const,requestId,expectedCandidateHash:candidateHash,evidence:{kind:'IN_PERSON_ACKNOWLEDGEMENT' as const,id:'ack-1',sha256:receiptHash}};
  const run=()=>withLocalAssessmentCaseAccess(pool as never,caseId,identity,'DELIVERABLE_RELEASE',(db,access)=>
-  new AssessmentCustomerDeliveryRepo(db,access,{} as never,{preparation:{} as never,workspace:{} as never,sources:{} as never}).recordDeliveryOutcome(candidateId,command));
+  new AssessmentCustomerDeliveryRepo(db,access,{} as never,{preparation:{} as never,workspace:{} as never,sources:{} as never,
+   verifyDeliveryEvidence:async input=>({bytes:receipt,candidateId:input.candidateId,recipientId:input.recipientId,method:input.method,deliverableSha256s:input.deliverableSha256s})}).recordDeliveryOutcome(candidateId,command));
  const first=await run(),second=await run();
  assert.equal(inserted.length,1);assert.deepEqual(second,first);assert.equal((first as {deliveryRecorded:boolean}).deliveryRecorded,true);
 });

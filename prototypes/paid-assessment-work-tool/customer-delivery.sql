@@ -65,66 +65,7 @@ BEGIN
         WHEN 'AUTHORIZED_SECURE_TRANSFER' THEN 'SECURE_TRANSFER_RECEIPT'
         WHEN 'IN_PERSON' THEN 'IN_PERSON_ACKNOWLEDGEMENT' END
       OR NULLIF(btrim(NEW.event_json#>>'{evidence,id}'),'') IS NULL
-      OR COALESCE(NEW.event_json#>>'{evidence,sha256}','') !~ '^[0-9a-f]{64}
-    OR (NEW.action='DELIVERY_OUTCOME_UNKNOWN' AND NULLIF(NEW.event_json->>'reason','') IS NULL)
-   THEN RAISE EXCEPTION 'Invalid customer delivery outcome';END IF;
-  ELSE RAISE EXCEPTION 'Terminal customer delivery state';END IF;
- END IF;
- RETURN NEW;
-END $$;
-CREATE TRIGGER assessment_customer_candidate_immutable BEFORE UPDATE OR DELETE ON public.paid_assessment_customer_candidate_v1 FOR EACH ROW EXECUTE FUNCTION public.prevent_assessment_deliverable_history_mutation();
-CREATE TRIGGER assessment_customer_delivery_event_immutable BEFORE UPDATE OR DELETE ON public.paid_assessment_customer_delivery_event_v1 FOR EACH ROW EXECUTE FUNCTION public.prevent_assessment_deliverable_history_mutation();
-CREATE TRIGGER assessment_customer_artifact_manifest_immutable BEFORE UPDATE OR DELETE ON public.paid_assessment_customer_artifact_manifest_v1 FOR EACH ROW EXECUTE FUNCTION public.prevent_assessment_deliverable_history_mutation();
-CREATE TRIGGER assessment_customer_delivery_event_sequence BEFORE INSERT ON public.paid_assessment_customer_delivery_event_v1 FOR EACH ROW EXECUTE FUNCTION public.validate_assessment_customer_delivery_event();
-ALTER TABLE public.paid_assessment_customer_candidate_v1 ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.paid_assessment_customer_candidate_v1 FORCE ROW LEVEL SECURITY;
-ALTER TABLE public.paid_assessment_customer_delivery_event_v1 ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.paid_assessment_customer_delivery_event_v1 FORCE ROW LEVEL SECURITY;
-ALTER TABLE public.paid_assessment_customer_artifact_manifest_v1 ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.paid_assessment_customer_artifact_manifest_v1 FORCE ROW LEVEL SECURITY;
-CREATE POLICY assessment_customer_candidate_read ON public.paid_assessment_customer_candidate_v1 FOR SELECT USING(
- case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL'
- AND current_setting('atlib.assessment_permission',true) IN ('DELIVERABLE_RECONCILE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE','DELIVERABLE_READ'));
-CREATE POLICY assessment_customer_candidate_insert ON public.paid_assessment_customer_candidate_v1 FOR INSERT WITH CHECK(
- case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND author_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
- AND current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RECONCILE');
-CREATE POLICY assessment_customer_manifest_read ON public.paid_assessment_customer_artifact_manifest_v1 FOR SELECT USING(
- EXISTS(SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c WHERE c.id=candidate_id));
-CREATE POLICY assessment_customer_manifest_insert ON public.paid_assessment_customer_artifact_manifest_v1 FOR INSERT WITH CHECK(
- current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RECONCILE' AND EXISTS(
-  SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c
-  JOIN public.paid_assessment_deliverable_artifact_v1 a ON a.id=paid_assessment_customer_artifact_manifest_v1.artifact_id
-  JOIN public.paid_assessment_deliverable_storage_v1 s ON s.artifact_id=a.id
-  JOIN public.paid_assessment_standalone_artifact_command_v1 cmd ON cmd.artifact_id=a.id AND cmd.case_id=c.case_id
-  WHERE c.id=paid_assessment_customer_artifact_manifest_v1.candidate_id AND a.source_case_id=c.case_id
-  AND c.author_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
-  AND a.artifact_sha256=paid_assessment_customer_artifact_manifest_v1.artifact_sha256
-  AND s.object_generation=paid_assessment_customer_artifact_manifest_v1.object_generation
-  AND paid_assessment_customer_artifact_manifest_v1.review_payload_hash=c.candidate_json->>'reviewPayloadHash'
-  AND paid_assessment_customer_artifact_manifest_v1.disclosure_hash=c.candidate_json->>'disclosureHash'
-  AND cmd.purpose='CUSTOMER_CANDIDATE' AND cmd.review_payload_hash=paid_assessment_customer_artifact_manifest_v1.review_payload_hash
-  AND cmd.disclosure_hash=paid_assessment_customer_artifact_manifest_v1.disclosure_hash
-  AND a.id::TEXT=CASE paid_assessment_customer_artifact_manifest_v1.role
-    WHEN 'CUSTOMER_WORD_SOURCE' THEN c.candidate_json#>>'{word,artifactId}'
-    WHEN 'CUSTOMER_PDF_MASTER' THEN c.candidate_json#>>'{pdf,artifactId}'
-    WHEN 'CUSTOMER_EVIDENCE_BOOK' THEN c.candidate_json#>>'{evidenceBook,artifactId}' END));
-CREATE POLICY assessment_customer_event_read ON public.paid_assessment_customer_delivery_event_v1 FOR SELECT USING(
- EXISTS(SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c WHERE c.id=candidate_id));
-CREATE POLICY assessment_customer_event_insert ON public.paid_assessment_customer_delivery_event_v1 FOR INSERT WITH CHECK(
- actor_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
- AND current_setting('atlib.assessment_mode',true)='LOCAL'
- AND EXISTS(SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c
-   WHERE c.id=paid_assessment_customer_delivery_event_v1.candidate_id
-   AND c.case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID)
- AND ((action='APPROVED_INTERNAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_APPROVE_INTERNAL') OR
-  (action IN ('RELEASE_AUTHORIZED','DELIVERY_RECORDED','DELIVERY_OUTCOME_UNKNOWN') AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RELEASE')));
-REVOKE ALL ON FUNCTION public.validate_assessment_customer_delivery_event() FROM PUBLIC;
--- Policies define the accepted operation boundary, but no Runtime table grant
--- is issued in this unnumbered candidate. Individual migration/grant approval
--- remains required before staging mount.
-REVOKE ALL ON public.paid_assessment_customer_candidate_v1,public.paid_assessment_customer_delivery_event_v1,
- public.paid_assessment_customer_artifact_manifest_v1 FROM PUBLIC;
-
+      OR COALESCE(NEW.event_json#>>'{evidence,sha256}','') !~ '^[0-9a-f]{64}$'
       OR NEW.event_json->'deliveryRecorded' IS DISTINCT FROM 'true'::jsonb))
     OR (NEW.action='DELIVERY_OUTCOME_UNKNOWN' AND NULLIF(NEW.event_json->>'reason','') IS NULL)
    THEN RAISE EXCEPTION 'Invalid customer delivery outcome';END IF;
