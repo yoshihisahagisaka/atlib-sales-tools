@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import {contentHash} from '../domain/diagnosisReport';
@@ -18,16 +18,26 @@ import {renderPaidAssessmentExecutiveSlidesDraft} from './paidAssessmentExecutiv
 import {approvedDocxLineage,buildEvidenceBookProjection,renderEvidenceBookDocx,convertAssessmentPdf,assessmentPdfLineageSchema,
   pdfSourceCommandSchema,evidenceBookSelectionSchema,type AssessmentPdfConverter,type AssessmentPdfLineage} from './assessmentStandalonePdf';
 import {AssessmentLocalEvidenceRepo} from './assessmentLocalEvidenceRepo';
+import {buildCustomerDisclosure,customerDisclosureSelectionSchema,type CustomerDisclosureProjection} from '../domain/paidAssessmentCustomerDisclosure';
+import {renderPaidAssessmentCustomerWordCandidate} from './paidAssessmentWordDraft';
+import {buildCustomerEvidenceBookProjection,renderCustomerEvidenceBookDocx} from './assessmentStandalonePdf';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const common={requestId:uuid,reviewId:uuid,reviewPayloadHash:hash};
-export const standaloneGenerateCommandSchema=z.discriminatedUnion('format',[
+const internalGenerateCommandSchema=z.discriminatedUnion('format',[
  z.object({...common,format:z.literal('DOCX')}).strict(),z.object({...common,format:z.literal('PPTX')}).strict(),
  z.object({...common,format:z.literal('PDF'),source:pdfSourceCommandSchema}).strict(),
  z.object({...common,format:z.literal('EVIDENCE_BOOK'),references:evidenceBookSelectionSchema}).strict()
 ]);
+export const customerGenerateCommandSchema=z.discriminatedUnion('format',[
+ z.object({...common,purpose:z.literal('CUSTOMER_CANDIDATE'),format:z.literal('DOCX'),disclosure:customerDisclosureSelectionSchema}).strict(),
+ z.object({...common,purpose:z.literal('CUSTOMER_CANDIDATE'),format:z.literal('PDF'),source:pdfSourceCommandSchema,disclosure:customerDisclosureSelectionSchema}).strict(),
+ z.object({...common,purpose:z.literal('CUSTOMER_CANDIDATE'),format:z.literal('EVIDENCE_BOOK'),disclosure:customerDisclosureSelectionSchema}).strict(),
+]);
+export const standaloneGenerateCommandSchema=z.union([internalGenerateCommandSchema,customerGenerateCommandSchema]);
 type Command=z.infer<typeof standaloneGenerateCommandSchema>;
-type Manifest={reservation_id:string;artifact_id:string;review_id:string;review_payload_hash:string;artifact_json:unknown;author_id:string;format:Command['format'];derivation_json:unknown};
+type Manifest={reservation_id:string;artifact_id:string;review_id:string;review_payload_hash:string;artifact_json:unknown;author_id:string;
+ format:Command['format'];purpose:'INTERNAL'|'CUSTOMER_CANDIDATE';disclosure_hash:string|null;disclosure_json:unknown;derivation_json:unknown};
 type Dependencies={pool:Pick<Pool,'connect'>;preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>;
   workspace:Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedSnapshot'>;store:AssessmentArtifactStore;converter?:AssessmentPdfConverter};
 function stop(code:string):never{throw new TypeError(code);}
@@ -35,7 +45,7 @@ function reviews(deps:Dependencies,client:PoolClient,access:LocalAssessmentCaseA
   return new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,new AssessmentLocalTextSourceRepo(client,access));
 }
 async function find(client:PoolClient,caseId:string,requestId:string):Promise<Manifest|null>{
-  const rows=await client.query<Manifest>(`SELECT reservation_id,artifact_id,review_id,review_payload_hash,artifact_json,author_id,format,derivation_json
+  const rows=await client.query<Manifest>(`SELECT reservation_id,artifact_id,review_id,review_payload_hash,artifact_json,author_id,format,purpose,disclosure_hash,disclosure_json,derivation_json
     FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND request_id=$2`,[caseId,requestId]);
   if(rows.rows.length>1)stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY');
   return rows.rows[0]??null;
@@ -43,12 +53,15 @@ async function find(client:PoolClient,caseId:string,requestId:string):Promise<Ma
 function matches(row:Manifest,cmd:Command,actor:string){
   if(row.review_id!==cmd.reviewId||row.review_payload_hash!==cmd.reviewPayloadHash||row.format!==cmd.format||row.author_id!==actor)
     stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+  const customer='purpose' in cmd;
+  if(row.purpose!==(customer?'CUSTOMER_CANDIDATE':'INTERNAL')||(!customer&&row.disclosure_hash!==null))stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+  if(contentHash(row.disclosure_json??null)!==contentHash(customer?cmd.disclosure:null))stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
   if(cmd.format==='PDF'||cmd.format==='EVIDENCE_BOOK'){
     const lineage=assessmentPdfLineageSchema.parse(row.derivation_json);
     if(lineage.format!==cmd.format)stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
     if(cmd.format==='PDF'&&(lineage.format!=='PDF'||lineage.sourceArtifactId!==cmd.source.artifactId||lineage.sourceVersion!==cmd.source.version||lineage.sourceSha256!==cmd.source.sha256))
       stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
-    if(cmd.format==='EVIDENCE_BOOK'&&(lineage.format!=='EVIDENCE_BOOK'||contentHash(lineage.references)!==contentHash(cmd.references)))
+    if(cmd.format==='EVIDENCE_BOOK'&&'references' in cmd&&(lineage.format!=='EVIDENCE_BOOK'||contentHash(lineage.references)!==contentHash(cmd.references)))
       stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
   }else if(row.derivation_json!=null)stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY');
 }
@@ -70,10 +83,26 @@ type Review=Awaited<ReturnType<AssessmentStandaloneReviewRepo['readForArtifact']
 function localReader(client:PoolClient,access:LocalAssessmentCaseAccess){
  return new AssessmentLocalEvidenceRepo(client,access,new AssessmentLocalTextSourceRepo(client,access));
 }
+async function customerDisclosureFor(client:PoolClient,access:LocalAssessmentCaseAccess,review:Review,cmd:Command){
+ if(!('purpose' in cmd))return null;
+ return (await buildCustomerDisclosure(review,cmd.disclosure,localReader(client,access))).projection;
+}
+async function assertCustomerParent(client:PoolClient,caseId:string,artifactId:string,reviewHash:string,disclosureHash:string){
+ const result=await client.query<{purpose:string;review_payload_hash:string;disclosure_hash:string|null}>(`SELECT purpose,review_payload_hash,disclosure_hash
+   FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2`,[caseId,artifactId]);
+ const row=result.rows[0];
+ if(result.rows.length!==1||!row||row.purpose!=='CUSTOMER_CANDIDATE'||row.review_payload_hash!==reviewHash||row.disclosure_hash!==disclosureHash)
+  stop('ASSESSMENT_CUSTOMER_DERIVATIVE_SOURCE_MISMATCH');
+}
 /** Recheck original approval or selected local evidence in the same active
  * transaction. The stored manifest, not the caller, supplies provenance. */
 export async function assertStandaloneDerivativeCurrent(client:PoolClient,access:LocalAssessmentCaseAccess,store:AssessmentArtifactStore,
- artifact:DeliverableArtifact,review:Review,lineageInput:unknown){
+ artifact:DeliverableArtifact,review:Review,lineageInput:unknown,origin?:{purpose:string;disclosure_hash:string|null;disclosure_json:unknown}){
+ let disclosure:CustomerDisclosureProjection|null=null;
+ if(origin?.purpose==='CUSTOMER_CANDIDATE'){
+   disclosure=(await buildCustomerDisclosure(review,customerDisclosureSelectionSchema.parse(origin.disclosure_json),localReader(client,access))).projection;
+   if(origin.disclosure_hash!==disclosure.disclosureHash)stop('ASSESSMENT_CUSTOMER_DISCLOSURE_INTEGRITY_MISMATCH');
+ }else if(origin&&(origin.purpose!=='INTERNAL'||origin.disclosure_hash!==null||origin.disclosure_json!==null))stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY');
  if(artifact.format!=='PDF'&&artifact.format!=='EVIDENCE_BOOK'){
    if(lineageInput!=null)stop('ASSESSMENT_DERIVATIVE_UNEXPECTED');return;
  }
@@ -84,7 +113,15 @@ export async function assertStandaloneDerivativeCurrent(client:PoolClient,access
    const now=approvedDocxLineage(parent,{artifactId:lineage.sourceArtifactId,version:lineage.sourceVersion,sha256:lineage.sourceSha256},review);
    const expected={...now,converter:lineage.converter,outputSha256:lineage.outputSha256};
    if(contentHash(expected)!==contentHash(lineage))stop('ASSESSMENT_DERIVATIVE_SOURCE_CHANGED');
+   if(disclosure)await assertCustomerParent(client,access.case_id,lineage.sourceArtifactId,review.payloadHash,disclosure.disclosureHash);
  }else{
+   if(disclosure){
+     const projection=buildCustomerEvidenceBookProjection(review.assessment,review.layout,disclosure);
+     const source=await renderCustomerEvidenceBookDocx(projection);
+     if(lineage.projectionHash!==contentHash(projection)||lineage.sourceSha256!==createHash('sha256').update(source).digest('hex'))
+       stop('ASSESSMENT_EVIDENCE_BOOK_SOURCE_CHANGED');
+     return;
+   }
    const p=await buildEvidenceBookProjection(access.case_id,review.confirmation.references,lineage.references,localReader(client,access));
    if(p.projectionHash!==lineage.projectionHash)stop('ASSESSMENT_EVIDENCE_BOOK_SOURCE_CHANGED');
  }
@@ -97,22 +134,35 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
   const caseId=uuid.parse(caseInput),cmd=standaloneGenerateCommandSchema.parse(command);
   const existing=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_RESERVE',async(client,access)=>{
     const old=await find(client,caseId,cmd.requestId);if(!old)return null;
-    matches(old,cmd,access.principal_id);return {row:old,status:await discoverStatus(client,old.reservation_id)};
+    matches(old,cmd,access.principal_id);
+    if('purpose' in cmd){
+      const review=await reviews(deps,client,access).readForArtifact({id:cmd.reviewId,payloadHash:cmd.reviewPayloadHash});
+      const disclosure=await customerDisclosureFor(client,access,review,cmd);
+      if(!disclosure||old.disclosure_hash!==disclosure.disclosureHash)stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+    }
+    return {row:old,status:await discoverStatus(client,old.reservation_id)};
   });
   if(existing)return response(existing.row.reservation_id,existing.row.artifact_id,existing.status);
   if((cmd.format==='PDF'||cmd.format==='EVIDENCE_BOOK')&&!deps.converter)stop('ASSESSMENT_PDF_CONVERTER_UNAVAILABLE');
   const prepared=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_GENERATE',async(client,access)=>{
     const review=await reviews(deps,client,access).readForArtifact({id:cmd.reviewId,payloadHash:cmd.reviewPayloadHash});
-    const common={review,author:access.principal_id};
+    const disclosure=await customerDisclosureFor(client,access,review,cmd);
+    const common={review,author:access.principal_id,disclosure};
     if(cmd.format==='PDF'){
       const source=await new AssessmentStoredArtifactRepo(client,access,deps.store).approvedDocxForDerivative(cmd.source.artifactId,review.reviewId,review.payloadHash);
+      if(disclosure)await assertCustomerParent(client,caseId,cmd.source.artifactId,review.payloadHash,disclosure.disclosureHash);
       return {...common,kind:'PDF' as const,bytes:Buffer.from(source.bytes),source:approvedDocxLineage(source,cmd.source,review)};
     }
     if(cmd.format==='EVIDENCE_BOOK'){
+      if(disclosure){
+        const projection=buildCustomerEvidenceBookProjection(review.assessment,review.layout,disclosure);
+        return {...common,kind:'CUSTOMER_EVIDENCE_BOOK' as const,bytes:await renderCustomerEvidenceBookDocx(projection),projection};
+      }
+      if(!('references' in cmd))stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY');
       const projection=await buildEvidenceBookProjection(caseId,review.confirmation.references,cmd.references,localReader(client,access));
       return {...common,kind:'EVIDENCE_BOOK' as const,bytes:await renderEvidenceBookDocx(projection),projection};
     }
-    const output=cmd.format==='DOCX'?await renderPaidAssessmentWordDraft(review.assessment,review.layout):
+    const output=cmd.format==='DOCX'?(disclosure?await renderPaidAssessmentCustomerWordCandidate(review.assessment,review.layout,disclosure):await renderPaidAssessmentWordDraft(review.assessment,review.layout)):
       await renderPaidAssessmentExecutiveSlidesDraft({assessment:review.assessment,slides:[]},review.layout);
     return {...common,kind:'OFFICE' as const,bytes:Buffer.from(output.bytes)};
   });
@@ -124,10 +174,12 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
     outputBytes=Buffer.from(converted.bytes);
     derivation=assessmentPdfLineageSchema.parse(prepared.kind==='PDF'?
       {...prepared.source,converter:converted.converter,outputSha256:converted.outputSha256}:
-      {format:'EVIDENCE_BOOK',references:prepared.projection.references,projectionHash:prepared.projection.projectionHash,
+      {format:'EVIDENCE_BOOK',references:prepared.kind==='CUSTOMER_EVIDENCE_BOOK'&&'disclosure' in cmd?cmd.disclosure.map(x=>x.reference):
+        prepared.kind==='EVIDENCE_BOOK'?prepared.projection.references:stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY'),
+        projectionHash:prepared.kind==='CUSTOMER_EVIDENCE_BOOK'?contentHash(prepared.projection):prepared.projection.projectionHash,
         sourceSha256:converted.sourceSha256,converter:converted.converter,outputSha256:converted.outputSha256});
   }
-  const generated={review:prepared.review,author:prepared.author,bytes:outputBytes};
+  const generated={review:prepared.review,author:prepared.author,bytes:outputBytes,disclosure:prepared.disclosure};
   const reserved=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_RESERVE',async(client,access)=>{
     // Serialize request replay and version allocation for all standalone
     // generators of this case; existing append-only reservation remains canonical.
@@ -143,10 +195,12 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
     const reservation=await new AssessmentArtifactReservationRepo(client,access,deps.store).reserve({
       target:{caseId,artifactId:artifact.artifactId,version,format:cmd.format},expectedSha256:artifact.artifactSha256,
       expectedSizeBytes:generated.bytes.length,preparationSelectionHash:artifact.preparationSelection.hash,workspaceHash:artifact.workspace.hash});
+    const purpose='purpose' in cmd?'CUSTOMER_CANDIDATE':'INTERNAL',disclosureHash=generated.disclosure?.disclosureHash??null,
+      disclosureJson='purpose' in cmd?cmd.disclosure:null;
     await client.query(`INSERT INTO public.paid_assessment_standalone_artifact_command_v1
-      (case_id,request_id,reservation_id,artifact_id,review_id,review_payload_hash,format,artifact_json,author_id,derivation_json)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10::jsonb)`,[caseId,cmd.requestId,reservation.reservationId,artifact.artifactId,
-      cmd.reviewId,cmd.reviewPayloadHash,cmd.format,JSON.stringify(artifact),access.principal_id,derivation===null?null:JSON.stringify(derivation)]);
+      (case_id,request_id,reservation_id,artifact_id,review_id,review_payload_hash,format,purpose,disclosure_hash,disclosure_json,artifact_json,author_id,derivation_json)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13::jsonb)`,[caseId,cmd.requestId,reservation.reservationId,artifact.artifactId,
+      cmd.reviewId,cmd.reviewPayloadHash,cmd.format,purpose,disclosureHash,disclosureJson===null?null:JSON.stringify(disclosureJson),JSON.stringify(artifact),access.principal_id,derivation===null?null:JSON.stringify(derivation)]);
     return {kind:'NEW' as const,reservation,artifact};
   });
   if(reserved.kind==='EXISTING')return response(reserved.row.reservation_id,reserved.row.artifact_id,reserved.status);
@@ -158,11 +212,14 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
     matches(manifest,cmd,generated.author);
     const saved=validateStoredDeliverableArtifact(manifest.artifact_json);
     const review=await reviews(deps,client,access).readForArtifact({id:manifest.review_id,payloadHash:manifest.review_payload_hash});
+    const disclosure=await customerDisclosureFor(client,access,review,cmd);
+    if(manifest.purpose!==(disclosure?'CUSTOMER_CANDIDATE':'INTERNAL')||manifest.disclosure_hash!==(disclosure?.disclosureHash??null))
+      stop('ASSESSMENT_GENERATION_REVIEW_CHANGED');
     const rebuilt=buildStandaloneGeneratedArtifact({caseId,artifactId:saved.artifactId,version:saved.version,format:saved.format,
       actualBytes:generated.bytes,generatedBy:saved.generatedBy,generatedAt:saved.generatedAt,review});
     if(contentHash(saved)!==contentHash(rebuilt)||contentHash(artifact)!==contentHash(saved)||contentHash(manifest.derivation_json??null)!==contentHash(derivation))
       stop('ASSESSMENT_GENERATION_REVIEW_CHANGED');
-    await assertStandaloneDerivativeCurrent(client,access,deps.store,saved,review,manifest.derivation_json);
+    await assertStandaloneDerivativeCurrent(client,access,deps.store,saved,review,manifest.derivation_json,manifest);
     return saved;
   }
   try{

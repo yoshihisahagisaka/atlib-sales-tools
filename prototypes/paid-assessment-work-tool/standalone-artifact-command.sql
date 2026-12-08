@@ -9,12 +9,14 @@ CREATE TABLE public.paid_assessment_standalone_artifact_command_v1(
  format TEXT NOT NULL CHECK(format IN ('DOCX','PPTX','PDF','EVIDENCE_BOOK')),
  purpose TEXT NOT NULL DEFAULT 'INTERNAL' CHECK(purpose IN ('INTERNAL','CUSTOMER_CANDIDATE')),
  disclosure_hash TEXT CHECK(disclosure_hash IS NULL OR disclosure_hash~'^[0-9a-f]{64}$'),
+ disclosure_json JSONB CHECK(disclosure_json IS NULL OR jsonb_typeof(disclosure_json)='array'),
  derivation_json JSONB CHECK(derivation_json IS NULL OR jsonb_typeof(derivation_json)='object'),
  artifact_json JSONB NOT NULL CHECK(jsonb_typeof(artifact_json)='object'),
  author_id UUID NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(case_id,request_id),
  CHECK((format IN ('PDF','EVIDENCE_BOOK'))=(derivation_json IS NOT NULL)),
- CHECK((purpose='INTERNAL' AND disclosure_hash IS NULL) OR (purpose='CUSTOMER_CANDIDATE' AND disclosure_hash IS NOT NULL AND format<>'PPTX')),
+ CHECK((purpose='INTERNAL' AND disclosure_hash IS NULL AND disclosure_json IS NULL) OR
+   (purpose='CUSTOMER_CANDIDATE' AND disclosure_hash IS NOT NULL AND disclosure_json IS NOT NULL AND format<>'PPTX')),
  CHECK(derivation_json IS NULL OR (derivation_json->>'format' IS NOT DISTINCT FROM format AND derivation_json->>'outputSha256' IS NOT DISTINCT FROM artifact_json->>'artifactSha256')),
 
  CHECK(artifact_json->>'caseId' IS NOT DISTINCT FROM case_id::TEXT AND artifact_json->>'artifactId' IS NOT DISTINCT FROM artifact_id::TEXT

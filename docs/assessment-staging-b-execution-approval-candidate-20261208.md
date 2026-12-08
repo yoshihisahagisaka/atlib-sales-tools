@@ -28,6 +28,7 @@ The allocation below is relative only (`NEXT+n`); it is not a reservation. `NEXT
 
 - No ownership, schema CREATE, BYPASSRLS, TRUNCATE, DELETE, UPDATE, ALTER, function ownership or trigger disablement.
 - `SELECT` only on case-scoped tables needed by the mounted operation.
+- Recipient resolution reuses `it_management_diagnosis_case_v2.contact_id` joined to the same `company` and `contact`. Runtime therefore needs the existing narrow `SELECT` path on those three shared tables; no new recipient registry, broad contact search or email-based identity matching is introduced. Secure transfer is available only when that exact bound Contact has an email; in-person remains explicit.
 - `INSERT` only on append-only candidate, manifest, command, reservation/storage and event tables used by the corresponding repository method.
 - `EXECUTE` only on explicitly named SECURITY DEFINER validation functions. Each function must be owned by the migration owner, have fixed `search_path=pg_catalog`, be revoked from PUBLIC and be tested through the Runtime role with FORCE RLS.
 - Capability and case assignment are resolved per transaction. Revocation must fail on the next transaction. There is no blanket case UPDATE grant.
@@ -49,10 +50,13 @@ The script opens `BEGIN READ ONLY`, captures database/principal/version, the ent
 ## Remaining STOPs
 
 - Live ledger/ACL/FORCE RLS output and an individually approved migration number are absent.
-- The approved recipient Registry contract is absent; release remains fail-closed when no real case-scoped resolver is injected.
-- Customer-specific rendering already exists, but the formal reservation/storage workflow still lacks its dedicated command path. Candidate insertion now rejects artifacts without persisted `CUSTOMER_CANDIDATE` purpose and exact review/disclosure binding, so internal artifacts cannot be relabelled. This safe failure must remain until that workflow is connected and accepted.
+- Recipient resolution and customer generation are now connected without new infrastructure: the exact existing Case Contact is resolved in the authorized transaction, and the existing formal generation route accepts customer DOCX/PDF/Evidence Book commands. The immutable command persists purpose, exact disclosure selection/hash and derivative receipt; approval reconstructs the disclosure and derivative before accepting the bytes. Candidate insertion rejects internal artifacts and mismatched parent generation, converter, review or disclosure.
 - No transmission is performed. `DELIVERY_RECORDED` requires a separately verified secure-transfer receipt or in-person acknowledgement hash; uncertain results are recorded as `DELIVERY_OUTCOME_UNKNOWN` and must not cause blind resend.
 - Security Gate remains NO-GO; staging mount/deploy is outside this approval candidate.
+
+## Regression classification
+
+The established non-browser Node runner was used rather than mixing Playwright files into `node --test`: 692 tests, 678 PASS, 4 FAIL and 10 SKIP. The four failures are the same pre-existing baseline categories recorded before this delta: two Current Design v1 golden expectations, Sales Activity attribution fixture state, and a source-text wiring assertion. The ten skips are explicit external PostgreSQL/AI opt-ins. Customer-delivery and artifact delta tests pass 12/12, including actual repository append/idempotent retry, TypeScript build passes, and no new failure is attributable to this change.
 
 ## Delta review 2026-12-08
 The submitted 705 mixed-run result is not a comparable non-browser regression. Use the existing split test entry points and list the exact additional failures; retain four baseline failures as unresolved launch impact until classified. No new UI render layout change needed. Formal customer command path and actual recipient selection remain STOP; reuse existing Sales Tools `company` / `contact` / case/primary-contact identities, with explicit case-scoped authorized recipient/method decision, not a new enterprise recipient registry, no automatic authorization based on contact existence. Review existing approval contract and implement only required case-scoped binding, no cross-case or email fallback. Customer DOCX/PDF/Book command must persist exact purpose/disclosure selection and source/derivation in the existing reservation workflow, no duplicate storage, prove correct parent and approved exact bytes at release. Release cannot read command provenance without operation-scoped policy; narrow local DELIVERABLE_RELEASE read only added to candidate SQL. No actual grant/mount or migration numbering. Fix and verify actual restricted PG16 repository integration and SQL delta before approval. No re-run of A1/A2.

@@ -91,12 +91,15 @@ CREATE POLICY assessment_customer_manifest_insert ON public.paid_assessment_cust
   SELECT 1 FROM public.paid_assessment_customer_candidate_v1 c
   JOIN public.paid_assessment_deliverable_artifact_v1 a ON a.id=paid_assessment_customer_artifact_manifest_v1.artifact_id
   JOIN public.paid_assessment_deliverable_storage_v1 s ON s.artifact_id=a.id
+  JOIN public.paid_assessment_standalone_artifact_command_v1 cmd ON cmd.artifact_id=a.id AND cmd.case_id=c.case_id
   WHERE c.id=paid_assessment_customer_artifact_manifest_v1.candidate_id AND a.source_case_id=c.case_id
   AND c.author_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
   AND a.artifact_sha256=paid_assessment_customer_artifact_manifest_v1.artifact_sha256
   AND s.object_generation=paid_assessment_customer_artifact_manifest_v1.object_generation
   AND paid_assessment_customer_artifact_manifest_v1.review_payload_hash=c.candidate_json->>'reviewPayloadHash'
   AND paid_assessment_customer_artifact_manifest_v1.disclosure_hash=c.candidate_json->>'disclosureHash'
+  AND cmd.purpose='CUSTOMER_CANDIDATE' AND cmd.review_payload_hash=paid_assessment_customer_artifact_manifest_v1.review_payload_hash
+  AND cmd.disclosure_hash=paid_assessment_customer_artifact_manifest_v1.disclosure_hash
   AND a.id::TEXT=CASE paid_assessment_customer_artifact_manifest_v1.role
     WHEN 'CUSTOMER_WORD_SOURCE' THEN c.candidate_json#>>'{word,artifactId}'
     WHEN 'CUSTOMER_PDF_MASTER' THEN c.candidate_json#>>'{pdf,artifactId}'

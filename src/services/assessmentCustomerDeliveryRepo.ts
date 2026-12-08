@@ -13,6 +13,7 @@ import type {PaidAssessmentPreparationSelectionRepo} from './paidAssessmentPrepa
 import type {AssessmentWorkspaceDraftRepo} from './assessmentWorkspaceDraftRepo';
 import {buildCustomerDisclosure,customerDisclosureSelectionSchema} from '../domain/paidAssessmentCustomerDisclosure';
 import {buildStandaloneReviewAuthority} from './assessmentStandaloneArtifactBinding';
+import {assessmentPdfLineageSchema} from './assessmentStandalonePdf';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const disclosureSchema=z.object({disclosureHash:hash,selection:customerDisclosureSelectionSchema}).strict();
@@ -31,6 +32,21 @@ type EventRow={request_id:string;event_json:unknown;created_at:Date|string};
 function stop(code:string):never{throw new TypeError(code);}
 function at(value:Date|string){const d=value instanceof Date?value:new Date(value);if(!Number.isFinite(d.getTime()))stop('ASSESSMENT_CUSTOMER_EVENT_TIME_INVALID');return d.toISOString();}
 function sha(bytes:Uint8Array){return createHash('sha256').update(bytes).digest('hex');}
+/** Existing Sales Tools CRM is the recipient source. A recipient must be the
+ * current Contact explicitly bound to this diagnosis Case and Company. No
+ * browser assertion, email lookup, new registry or cross-case fallback. */
+export async function resolveExistingCaseRecipient(client:PoolClient,access:LocalAssessmentCaseAccess,recipientIdInput:string){
+  const recipientId=uuid.parse(recipientIdInput);
+  const result=await client.query<{recipient_id:string;email:string|null}>(`SELECT ct.id AS recipient_id,ct.email
+    FROM public.it_management_diagnosis_case_v2 c
+    JOIN public.company co ON co.id=c.company_id
+    JOIN public.contact ct ON ct.id=c.contact_id AND ct.company_id=co.id
+    WHERE c.id=$1 AND ct.id=$2 FOR KEY SHARE OF c,co,ct`,[access.case_id,recipientId]);
+  if(result.rows.length!==1||!result.rows[0])stop('ASSESSMENT_CUSTOMER_RECIPIENT_NOT_AUTHORIZED');
+  const methods:Array<'AUTHORIZED_SECURE_TRANSFER'|'IN_PERSON'>=['IN_PERSON'];
+  if(typeof result.rows[0].email==='string'&&result.rows[0].email.trim()!=='')methods.unshift('AUTHORIZED_SECURE_TRANSFER');
+  return recipientSchema.parse({recipientId:result.rows[0].recipient_id,recipientActive:true,allowedMethods:methods});
+}
 
 /** Server-only customer package repository. Construct inside an authorized
  * local case transaction. It records authorization only; it never transmits
@@ -82,6 +98,16 @@ export class AssessmentCustomerDeliveryRepo{
       const o=origin.rows[0];
       if(origin.rows.length!==1||!o||o.purpose!=='CUSTOMER_CANDIDATE'||o.review_payload_hash!==candidate.reviewPayloadHash||
         o.disclosure_hash!==candidate.disclosureHash)stop('ASSESSMENT_CUSTOMER_ARTIFACT_PURPOSE_MISMATCH');
+      if(ref.format==='DOCX'){
+        if(o.derivation_json!==null)stop('ASSESSMENT_CUSTOMER_ARTIFACT_LINEAGE_MISMATCH');
+      }else{
+        const lineage=assessmentPdfLineageSchema.parse(o.derivation_json);
+        if(lineage.format!==ref.format||lineage.outputSha256!==ref.sha256)stop('ASSESSMENT_CUSTOMER_ARTIFACT_LINEAGE_MISMATCH');
+        if(ref.format==='PDF'&&(lineage.format!=='PDF'||lineage.sourceArtifactId!==candidate.word.artifactId||
+          lineage.sourceVersion!==candidate.word.version||lineage.sourceGeneration!==candidate.word.generation||
+          lineage.sourceSha256!==candidate.word.sha256||candidate.pdfSourceSha256!==candidate.word.sha256||
+          contentHash(lineage.converter)!==candidate.converterIdentityHash))stop('ASSESSMENT_CUSTOMER_ARTIFACT_LINEAGE_MISMATCH');
+      }
       buildStandaloneReviewAuthority({artifact:a,review,authenticatedActor:this.access.principal_id,serverAt:await this.now(),permissions:[]});
       if(a.status!=='INTERNALLY_APPROVED'||a.generatedBy!==candidate.authorId||a.version!==ref.version||a.format!==ref.format||
         a.artifactSha256!==ref.sha256||current.location.generation!==ref.generation||current.location.sizeBytes!==ref.sizeBytes||
@@ -147,8 +173,8 @@ export class AssessmentCustomerDeliveryRepo{
       WHERE candidate_id=$1 AND sequence=1 AND action='APPROVED_INTERNAL'`,[p.candidateId]);
     const e=approved.rows[0];if(!e)stop('ASSESSMENT_CUSTOMER_APPROVAL_REQUIRED');
     const review=await this.resolveReview(p,loaded.disclosure);
-    if(!this.deps.resolveRecipient)stop('ASSESSMENT_CUSTOMER_RECIPIENT_RESOLVER_REQUIRED');
-    const recipient=recipientSchema.parse(await this.deps.resolveRecipient(this.client,this.access,command.recipientId));
+    const resolveRecipient=this.deps.resolveRecipient??resolveExistingCaseRecipient;
+    const recipient=recipientSchema.parse(await resolveRecipient(this.client,this.access,command.recipientId));
     const approval=customerApprovalSchema.parse({candidateId:p.candidateId,candidateHash:loaded.candidateHash,
       approvedBy:(e.event_json as {actorId?:unknown}).actorId,approvedAt:at(e.created_at),
       disclosureReviewed:(e.event_json as {disclosureReviewed?:unknown}).disclosureReviewed,

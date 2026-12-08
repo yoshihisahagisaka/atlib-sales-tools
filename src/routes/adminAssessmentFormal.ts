@@ -217,10 +217,10 @@ export function createAdminAssessmentFormalRouter(deps:{
           const artifacts=new AssessmentStoredArtifactRepo(client,access,privateStore);
           await artifacts.assertStandaloneApprovalBinding(artifactId.data,review.reviewId,review.payloadHash);
           const current=await artifacts.forInternalApproval(caseId.data,artifactId.data);
-          const manifest=await client.query<{derivation_json:unknown}>(`SELECT derivation_json FROM public.paid_assessment_standalone_artifact_command_v1
+          const manifest=await client.query<{derivation_json:unknown;purpose:string;disclosure_hash:string|null;disclosure_json:unknown}>(`SELECT derivation_json,purpose,disclosure_hash,disclosure_json FROM public.paid_assessment_standalone_artifact_command_v1
             WHERE case_id=$1 AND artifact_id=$2`,[caseId.data,artifactId.data]);
           if(manifest.rows.length!==1)throw new TypeError('ASSESSMENT_DERIVATIVE_MANIFEST_MISSING');
-          await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json);
+          await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json,manifest.rows[0]!);
           const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
           const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
           if(!Number.isFinite(at.getTime()))throw new TypeError('ASSESSMENT_APPROVAL_CLOCK_INVALID');
