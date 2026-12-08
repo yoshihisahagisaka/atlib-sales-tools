@@ -15,8 +15,8 @@ The allocation below is relative only (`NEXT+n`); it is not a reservation. `NEXT
 
 1. `NEXT+0 case-access.sql` — requires existing `it_management_diagnosis_case_v2`.
 2. `NEXT+1 workspace-drafts.sql` and `NEXT+2 budget-drafts.sql` only if the live repository route selected for staging still lacks their existing tables. They are not dependencies of customer delivery itself.
-3. `NEXT+3 local-text-source.sql`; `NEXT+4 local-document-source.sql`; `NEXT+5 local-evidence.sql` — each requires case access. Text and document originals remain separate from confirmed evidence.
-4. `NEXT+6 deliverable-review.sql` — immutable artifact and review event ledger.
+3. `deliverable-review.sql` — immutable artifact and review event ledger; creates shared prevent_assessment_deliverable_history_mutation trigger function REQUIRED before the sources and later candidates. Requires existing Preparation table.
+4. `local-text-source.sql`; `local-document-source.sql`; `local-evidence.sql` — case access and shared deliverable trigger required. Text and document originals remain separate from confirmed evidence. Relative NEXT offsets are illustrative only; allocate consecutive numbers only after live ledger and approval.
 5. `NEXT+7 standalone-review.sql` — requires case access and the existing Preparation/Workspace contracts.
 6. `NEXT+8 deliverable-storage.sql` — requires case access and deliverable review.
 7. `NEXT+9 standalone-artifact-command.sql` — requires case access, standalone review, reservation and storage; records `INTERNAL` versus `CUSTOMER_CANDIDATE` purpose and disclosure hash at creation.
@@ -34,12 +34,7 @@ The allocation below is relative only (`NEXT+n`); it is not a reservation. `NEXT
 
 ## Fixed read-only checkpoint
 
-Run the following from the existing approved migration Runner with its normal secret injection; do not print the URL and do not substitute the Runtime identity:
-
-```powershell
-node scripts/migration/preflightAssessmentStagingBReadOnly.cjs > assessment-staging-b-db-preflight.json
-Get-FileHash assessment-staging-b-db-preflight.json -Algorithm SHA256
-```
+Reuse the previously successful existing Cloud Run Job `sales-tools-staging-migration-ledger-verifier` (2026-11-27 execution `sales-tools-staging-migration-ledger-verifier-zh96t`, fixed image digest `sha256:3ff57c394171733900a412161fe6abc1b910a929198c88ea8d1b432b53719748`). Verify its current identity/image/command/args, one task/no retry, exact DB_NAME/DB_USER/DB_SOCKET_PATH/DB_PASSWORD Secret reference and Cloud SQL attachment; do not read the password. Run the fixed metadata-only script `scripts/migration/preflightAssessmentStagingBReadOnly.cjs` via `node -e` execution args override once, no Job or IAM change. This is a new query payload on the proven connection path, not a previously accepted B execution. If current Job differs or override authorization fails, STOP without adding rights or retrying. Retrieve execution-specific logs and compare immutable Job spec before/after. The old ledger result (through 023, 037/038 absent on 2026-11-27) is historical, not current; check actual baseline before planning any numbers.
 
 The script opens `BEGIN READ ONLY`, captures database/principal/version, the entire current migration ledger, exact role flags, table ACL/RLS/FORCE RLS and Assessment function owner/SECURITY DEFINER/search-path/ACL, then rolls back. Separately attach the already permitted read-only Cloud SQL backup description. Any unexpected database, principal, missing ledger, role flag, owner, ACL or pre-existing object is a STOP.
 
@@ -49,7 +44,7 @@ The script opens `BEGIN READ ONLY`, captures database/principal/version, the ent
 2. Verify HEAD/tree/allowlist and backup/PITR status with the existing Runner pattern. Abort before SQL on mismatch.
 3. Apply one migration per transaction as Migration Owner. Verify the new ledger row and object fingerprint before continuing.
 4. Rehearse through `sales_tools_runtime`: same-case allowed operations, cross-case/organization denial, revoked assignment denial, append-only mutation denial, concurrent request idempotency, and customer-package purpose/disclosure enforcement.
-5. Rollback before traffic uses the new objects may drop only the newly created leaf objects in reverse order (`customer-delivery`, command, storage, review, evidence/source, case access) after confirming no rows. Once immutable business records exist, rollback is forward-fix/disable-mount only; history is never deleted.
+5. Rollback by disable-mount/revoke only approved new grants and preserve schema/history. No DROP or destructive rollback authorized, including empty tables. Any physical removal requires separate explicit approval with dependency and data/backup verification.
 
 ## Remaining STOPs
 
@@ -58,3 +53,6 @@ The script opens `BEGIN READ ONLY`, captures database/principal/version, the ent
 - Customer-specific rendering already exists, but the formal reservation/storage workflow still lacks its dedicated command path. Candidate insertion now rejects artifacts without persisted `CUSTOMER_CANDIDATE` purpose and exact review/disclosure binding, so internal artifacts cannot be relabelled. This safe failure must remain until that workflow is connected and accepted.
 - No transmission is performed. `DELIVERY_RECORDED` requires a separately verified secure-transfer receipt or in-person acknowledgement hash; uncertain results are recorded as `DELIVERY_OUTCOME_UNKNOWN` and must not cause blind resend.
 - Security Gate remains NO-GO; staging mount/deploy is outside this approval candidate.
+
+## Delta review 2026-12-08
+The submitted 705 mixed-run result is not a comparable non-browser regression. Use the existing split test entry points and list the exact additional failures; retain four baseline failures as unresolved launch impact until classified. No new UI render layout change needed. Formal customer command path and actual recipient selection remain STOP; reuse existing Sales Tools `company` / `contact` / case/primary-contact identities, with explicit case-scoped authorized recipient/method decision, not a new enterprise recipient registry, no automatic authorization based on contact existence. Review existing approval contract and implement only required case-scoped binding, no cross-case or email fallback. Customer DOCX/PDF/Book command must persist exact purpose/disclosure selection and source/derivation in the existing reservation workflow, no duplicate storage, prove correct parent and approved exact bytes at release. Release cannot read command provenance without operation-scoped policy; narrow local DELIVERABLE_RELEASE read only added to candidate SQL. No actual grant/mount or migration numbering. Fix and verify actual restricted PG16 repository integration and SQL delta before approval. No re-run of A1/A2.

@@ -25,7 +25,7 @@ ALTER TABLE public.paid_assessment_standalone_artifact_command_v1 ENABLE ROW LEV
 ALTER TABLE public.paid_assessment_standalone_artifact_command_v1 FORCE ROW LEVEL SECURITY;
 CREATE POLICY assessment_standalone_artifact_command_read ON public.paid_assessment_standalone_artifact_command_v1 FOR SELECT USING(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND current_setting('atlib.assessment_mode',true)='LOCAL'
- AND current_setting('atlib.assessment_permission',true) IN ('DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_GENERATE'));
+ AND current_setting('atlib.assessment_permission',true) IN ('DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_GENERATE','DELIVERABLE_RELEASE'));
 CREATE POLICY assessment_standalone_artifact_command_insert ON public.paid_assessment_standalone_artifact_command_v1 FOR INSERT WITH CHECK(
  case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID AND author_id=NULLIF(current_setting('atlib.assessment_principal',true),'')::UUID
  AND current_setting('atlib.assessment_mode',true)='LOCAL' AND current_setting('atlib.assessment_permission',true)='DELIVERABLE_RESERVE'
