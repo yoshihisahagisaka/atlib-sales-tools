@@ -91,6 +91,18 @@ BEGIN
     PERFORM c.id FROM public.it_management_diagnosis_case_v2 c WHERE c.id=p_case FOR UPDATE;
     IF NOT FOUND THEN RETURN; END IF;
   END IF;
+  -- Recipient authority follows the existing authorized physical case lock.
+  -- FOR KEY SHARE would still require UPDATE privilege on the selected
+  -- relations and would not block non-key changes (e.g. contact email).
+  -- Lock the exact existing company/contact under the definer, only on
+  -- RELEASE, without granting the runtime UPDATE on shared CRM tables.
+  IF p_permission='DELIVERABLE_RELEASE' THEN
+    PERFORM ct.id FROM public.it_management_diagnosis_case_v2 c
+      JOIN public.company co ON co.id=c.company_id
+      JOIN public.contact ct ON ct.id=c.contact_id AND ct.company_id=co.id
+      WHERE c.id=p_case FOR SHARE OF co,ct;
+    IF NOT FOUND THEN RETURN; END IF;
+  END IF;
   PERFORM set_config('atlib.assessment_case',b.case_id::TEXT,true);
   PERFORM set_config('atlib.assessment_principal',a.principal_id::TEXT,true);
   PERFORM set_config('atlib.assessment_mapping_revision',b.revision::TEXT,true);

@@ -34,14 +34,16 @@ function at(value:Date|string){const d=value instanceof Date?value:new Date(valu
 function sha(bytes:Uint8Array){return createHash('sha256').update(bytes).digest('hex');}
 /** Existing Sales Tools CRM is the recipient source. A recipient must be the
  * current Contact explicitly bound to this diagnosis Case and Company. No
- * browser assertion, email lookup, new registry or cross-case fallback. */
+ * browser assertion, email lookup, new registry or cross-case fallback.
+ * The existing local RELEASE resolver already holds the case and matching
+ * CRM row locks under definer privilege. Do not acquire them as Runtime. */
 export async function resolveExistingCaseRecipient(client:PoolClient,access:LocalAssessmentCaseAccess,recipientIdInput:string){
   const recipientId=uuid.parse(recipientIdInput);
   const result=await client.query<{recipient_id:string;email:string|null}>(`SELECT ct.id AS recipient_id,ct.email
     FROM public.it_management_diagnosis_case_v2 c
     JOIN public.company co ON co.id=c.company_id
     JOIN public.contact ct ON ct.id=c.contact_id AND ct.company_id=co.id
-    WHERE c.id=$1 AND ct.id=$2 FOR KEY SHARE OF c,co,ct`,[access.case_id,recipientId]);
+    WHERE c.id=$1 AND ct.id=$2`,[access.case_id,recipientId]);
   if(result.rows.length!==1||!result.rows[0])stop('ASSESSMENT_CUSTOMER_RECIPIENT_NOT_AUTHORIZED');
   const methods:Array<'AUTHORIZED_SECURE_TRANSFER'|'IN_PERSON'>=['IN_PERSON'];
   if(typeof result.rows[0].email==='string'&&result.rows[0].email.trim()!=='')methods.unshift('AUTHORIZED_SECURE_TRANSFER');
