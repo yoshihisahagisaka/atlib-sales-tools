@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+
+test('formal production candidate pins ordered originals, a dedicated role and narrow local-only ACL',()=>{
+ const manifest=JSON.parse(readFileSync(path.resolve('migration-allowlists/production-assessment-formal-boundary.candidate.json'),'utf8'));
+ assert.equal(manifest.status,'CANDIDATE_ONLY_NOT_EXECUTION_APPROVED');assert.equal(manifest.ordered_sql.length,13);
+ assert.deepEqual(manifest.requires_foundation,['037_design_v2_paid_assessment_source_handoff.sql','038_paid_assessment_preparation_selection.sql']);
+ assert.deepEqual(manifest.role,{name:'sales_tools_assessment_runtime',login:true,superuser:false,bypass_rls:false,createdb:false,createrole:false,inherit:true,
+  forbidden_memberships:['sales_tools_app','cloudsqlsuperuser'],schema_create:false,pool_max_per_instance:1,legacy_pool_change:false,fallback_to_legacy_credentials:false});
+ for(const [index,item] of manifest.ordered_sql.entries()){
+  assert.equal(item.order,index+1);const bytes=readFileSync(path.resolve('prototypes/paid-assessment-work-tool',item.filename));
+  assert.equal(bytes.length,item.byte_count);assert.equal(createHash('sha256').update(bytes).digest('hex'),item.sha256);
+ }
+ const sql=readFileSync(path.resolve('prototypes/paid-assessment-work-tool/production-runtime-acl.candidate.sql'),'utf8');
+ assert.doesNotMatch(sql,/CREATE ROLE|ALTER DEFAULT PRIVILEGES/i);assert.match(sql,/FORCE ROW LEVEL SECURITY/);
+ assert.match(sql,/GRANT EXECUTE ON FUNCTION public\.resolve_local_paid_assessment_case_access/);
+ assert.match(sql,/REVOKE ALL ON FUNCTION public\.resolve_paid_assessment_case_access[\s\S]*sales_tools_assessment_runtime/);
+ assert.match(sql,/paid_assessment_case_binding_v1','SELECT'/);assert.match(sql,/paid_assessment_case_assignment_v1','SELECT'/);
+ assert.doesNotMatch(sql,/GRANT[^;]*paid_assessment_case_(?:binding|assignment)_v1[^;]*sales_tools_assessment_runtime/i);
+ assert.ok(Object.values(manifest.execution).every(value=>value===false));
+});

@@ -117,8 +117,11 @@ export async function assertStandaloneDerivativeCurrent(client:PoolClient,access
  }else{
    if(disclosure){
      const projection=buildCustomerEvidenceBookProjection(review.assessment,review.layout,disclosure);
-     const source=await renderCustomerEvidenceBookDocx(projection);
-     if(lineage.projectionHash!==contentHash(projection)||lineage.sourceSha256!==createHash('sha256').update(source).digest('hex'))
+     // DOCX ZIP metadata is not byte-deterministic across independent renders.
+     // The converter receipt already binds the exact source bytes used for this
+     // immutable PDF; current review/disclosure validity is re-established by
+     // the deterministic projection hash. Never compare against a fresh DOCX.
+     if(lineage.projectionHash!==contentHash(projection))
        stop('ASSESSMENT_EVIDENCE_BOOK_SOURCE_CHANGED');
      return;
    }

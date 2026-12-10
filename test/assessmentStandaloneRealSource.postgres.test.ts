@@ -9,9 +9,25 @@ import {AssessmentWorkspaceDraftRepo} from '../src/services/assessmentWorkspaceD
 import {seedRealAssessmentSource} from './support/assessmentRealSourceFixture';
 import {AssessmentCustomerDeliveryRepo,resolveExistingCaseRecipient} from '../src/services/assessmentCustomerDeliveryRepo';
 import {customerCandidateSchema} from '../src/domain/paidAssessmentCustomerDelivery';
+import {AssessmentLocalTextSourceRepo} from '../src/services/assessmentLocalTextSourceRepo';
+import {AssessmentLocalEvidenceRepo} from '../src/services/assessmentLocalEvidenceRepo';
+import {AssessmentStandaloneReviewRepo} from '../src/services/assessmentStandaloneReviewRepo';
+import {generateStandaloneAssessmentArtifact,assertStandaloneDerivativeCurrent} from '../src/services/assessmentStandaloneArtifactWorkflow';
+import {AssessmentStoredArtifactRepo} from '../src/services/assessmentStoredArtifactRepo';
+import {buildStandaloneReviewAuthority} from '../src/services/assessmentStandaloneArtifactBinding';
+import {assessmentArtifactKey,type AssessmentArtifactLocation,type AssessmentArtifactStore,type AssessmentArtifactTarget} from '../src/services/assessmentArtifactStorage';
+import {createIsolatedAssessmentPdfConverter} from './support/assessmentIsolatedPdfConverter';
 
 const ownerUrl=process.env.ASSESSMENT_REAL_SOURCE_OWNER_PG_URL,runtimeUrl=process.env.ASSESSMENT_REAL_SOURCE_RUNTIME_PG_URL;
 const run=ownerUrl&&runtimeUrl?test:test.skip;
+class P2CreateOnlyStore implements AssessmentArtifactStore{
+ private generation=0;readonly objects=new Map<string,{bytes:Buffer;location:AssessmentArtifactLocation}>();
+ async create(target:AssessmentArtifactTarget,bytes:Uint8Array){const key=assessmentArtifactKey(target);if(this.objects.has(key))throw Error('OBJECT_EXISTS');
+  const value=Buffer.from(bytes),location={bucket:'assessment-p2-isolated',key,generation:String(++this.generation),sizeBytes:value.length,sha256:createHash('sha256').update(value).digest('hex')};
+  this.objects.set(key,{bytes:value,location});return location;}
+ async read(target:AssessmentArtifactTarget,location:AssessmentArtifactLocation){const found=this.objects.get(assessmentArtifactKey(target));
+  if(!found||JSON.stringify(found.location)!==JSON.stringify(location))throw Error('OBJECT_MISMATCH');return Buffer.from(found.bytes);}
+}
 run('restricted PG16 resolves actual handoff, Preparation and Workspace and denies changed decision without case UPDATE privilege',async()=>{
  const owner=new Pool({connectionString:ownerUrl!}),runtime=new Pool({connectionString:runtimeUrl!});
  try{
@@ -129,5 +145,88 @@ run('restricted PG16 records verified customer delivery evidence once and enforc
   assert.equal((await runtime.query('SELECT count(*)::int AS n FROM public.paid_assessment_customer_candidate_v1 WHERE id=$1',[candidateId])).rows[0]!.n,0);
   await owner.query('UPDATE public.paid_assessment_case_assignment_v1 SET revoked_at=clock_timestamp() WHERE case_id=$1 AND principal_id=$2',[seed.caseId,seed.principalId]);
   await assert.rejects(execute(receipt),/CASE_ACCESS_DENIED/);
+ }finally{await runtime.end();await owner.end();}
+});
+
+const runCustomerCommands=ownerUrl&&runtimeUrl&&process.env.ASSESSMENT_P2_LIVE_PDF==='1'?test:test.skip;
+runCustomerCommands('P2 restricted Runtime executes the actual customer generation-to-delivery command chain',async()=>{
+ const owner=new Pool({connectionString:ownerUrl!}),runtime=new Pool({connectionString:runtimeUrl!}),store=new P2CreateOnlyStore();
+ try{
+  const author={issuer:'https://accounts.google.com' as const,subject:'p2-author-'+randomUUID()},approver={issuer:'https://accounts.google.com' as const,subject:'p2-approver-'+randomUUID()};
+  const authorPermissions=['WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ'] as const;
+  const seed=await seedRealAssessmentSource(owner,author.subject,authorPermissions);
+  const approverId=randomUUID();
+  await owner.query(`INSERT INTO public.paid_assessment_case_assignment_v1(case_id,principal_id,issuer,subject,permissions,effective_from,approved_by,approved_at)
+   VALUES($1,$2,'https://accounts.google.com',$3,$4::text[],clock_timestamp()-interval '1 minute',$5,clock_timestamp())`,
+   [seed.caseId,approverId,approver.subject,['WORK_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE'],seed.actor]);
+  const mapping=new Map<string,{kind:'ASSESSMENT_VERIFIED_REFERENCE';id:string;version:number;hash:string}>();
+  async function evidence(oldId:string,statement:string,kind:'FACT'|'EVIDENCE'){
+   const recorded=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'EVIDENCE_RECORD',async(client,access)=>{
+    const sources=new AssessmentLocalTextSourceRepo(client,access),source=await sources.recordOriginal({kind:'INTERVIEW_RECORD',text:'Synthetic original: '+statement});
+    return new AssessmentLocalEvidenceRepo(client,access,sources).record({kind:'OBSERVATION',statement,source});
+   });
+   const confirmed=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'EVIDENCE_CONFIRM',(client,access)=>
+    new AssessmentLocalEvidenceRepo(client,access,new AssessmentLocalTextSourceRepo(client,access)).confirm(recorded,kind));
+   mapping.set(oldId,confirmed);
+  }
+  for(const gap of seed.model.review.gaps)await evidence(gap.current.source.id,gap.current.statement,'FACT');
+  for(const scenario of seed.model.review.scenarios)if(scenario.budgetReview)await evidence(scenario.budgetReview.source.id,scenario.budgetReview.note,'EVIDENCE');
+  function replace(value:unknown):unknown{
+   if(Array.isArray(value))return value.map(replace);
+   if(value&&typeof value==='object'){
+    const object=value as Record<string,unknown>;
+    if(typeof object.id==='string'&&typeof object.kind==='string'&&mapping.has(object.id))return mapping.get(object.id);
+    return Object.fromEntries(Object.entries(object).map(([key,item])=>[key,replace(item)]));
+   }
+   if(typeof value==='string'&&mapping.has(value))return mapping.get(value)!.id;
+   return value;
+  }
+  const preparation=new PaidAssessmentPreparationSelectionRepo(runtime),workspace=new AssessmentWorkspaceDraftRepo(preparation,{list:async()=>[]});
+  const source={selectionId:seed.saved.selectionId,selectionVersion:seed.saved.selectionVersion,workspaceVersion:seed.saved.version,workspaceHash:contentHash(seed.saved.snapshot)};
+  const replaced=replace(seed.model.review) as typeof seed.model.review;
+  const reviewInput={...replaced,caseId:seed.caseId,workspaceHash:source.workspaceHash,report:{...replaced.report,customerLabel:seed.model.company}};
+  const review=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'EVIDENCE_REVIEW',(client,access)=>
+   new AssessmentStandaloneReviewRepo(client,access,preparation,workspace,new AssessmentLocalTextSourceRepo(client,access))
+    .record(source,reviewInput,{summary:'Synthetic P2 customer acceptance',decisionQuestions:['Confirm customer release boundary']}));
+  const disclosure=[...mapping.values()].map(reference=>({reference,sourceDescription:'Synthetic verified Assessment source'}));
+  const converter=await createIsolatedAssessmentPdfConverter(),deps={pool:runtime,preparation,workspace,store,converter};
+  const docx=await generateStandaloneAssessmentArtifact(deps,seed.caseId,author,{purpose:'CUSTOMER_CANDIDATE',format:'DOCX',requestId:randomUUID(),reviewId:review.id,reviewPayloadHash:review.payloadHash,disclosure});
+  assert.equal(docx.status,'FINALIZED');
+  async function approve(artifactId:string){return withLocalAssessmentCaseAccess(runtime,seed.caseId,approver,'DELIVERABLE_APPROVE_INTERNAL',async(client,access)=>{
+   const currentReview=await new AssessmentStandaloneReviewRepo(client,access,preparation,workspace,new AssessmentLocalTextSourceRepo(client,access)).readForArtifact({id:review.id,payloadHash:review.payloadHash});
+   const artifacts=new AssessmentStoredArtifactRepo(client,access,store);await artifacts.assertStandaloneApprovalBinding(artifactId,review.id,review.payloadHash);
+   const current=await artifacts.forInternalApproval(seed.caseId,artifactId);
+   const manifest=await client.query<{derivation_json:unknown;purpose:string;disclosure_hash:string|null;disclosure_json:unknown}>(`SELECT derivation_json,purpose,disclosure_hash,disclosure_json FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2`,[seed.caseId,artifactId]);
+   await assertStandaloneDerivativeCurrent(client,access,store,current.artifact,currentReview,manifest.rows[0]!.derivation_json,manifest.rows[0]!);
+   const at=(await client.query<{at:Date}>('SELECT clock_timestamp() at')).rows[0]!.at.toISOString();
+   const authority=buildStandaloneReviewAuthority({artifact:current.artifact,review:currentReview,authenticatedActor:access.principal_id,serverAt:at,permissions:[access.permission]});
+   return artifacts.review(seed.caseId,artifactId,{action:'APPROVE_INTERNAL',reason:null,expectedVersion:current.artifact.version,expectedArtifactSha256:current.artifact.artifactSha256},authority);
+  });}
+  const approvedWord=await approve(docx.artifactId);
+  const pdf=await generateStandaloneAssessmentArtifact(deps,seed.caseId,author,{purpose:'CUSTOMER_CANDIDATE',format:'PDF',requestId:randomUUID(),reviewId:review.id,reviewPayloadHash:review.payloadHash,
+   source:{artifactId:approvedWord.artifact.artifactId,version:approvedWord.artifact.version,sha256:approvedWord.artifact.artifactSha256},disclosure});
+  const book=await generateStandaloneAssessmentArtifact(deps,seed.caseId,author,{purpose:'CUSTOMER_CANDIDATE',format:'EVIDENCE_BOOK',requestId:randomUUID(),reviewId:review.id,reviewPayloadHash:review.payloadHash,disclosure});
+  assert.equal(pdf.status,'FINALIZED');assert.equal(book.status,'FINALIZED');
+  const approvedPdf=await approve(pdf.artifactId),approvedBook=await approve(book.artifactId);
+  const wordStored=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',(client,access)=>new AssessmentStoredArtifactRepo(client,access,store).latest(seed.caseId,docx.artifactId));
+  const lineage=(await owner.query<{derivation_json:{converter:unknown}}>('SELECT derivation_json FROM public.paid_assessment_standalone_artifact_command_v1 WHERE artifact_id=$1',[pdf.artifactId])).rows[0]!.derivation_json;
+  const ref=(stored:typeof wordStored)=>({artifactId:stored.artifact.artifactId,version:stored.artifact.version,format:stored.artifact.format as 'DOCX'|'PDF'|'EVIDENCE_BOOK',generation:stored.location.generation,sha256:stored.artifact.artifactSha256,sizeBytes:stored.location.sizeBytes});
+  const disclosureHash=(await owner.query<{disclosure_hash:string}>('SELECT disclosure_hash FROM public.paid_assessment_standalone_artifact_command_v1 WHERE artifact_id=$1',[docx.artifactId])).rows[0]!.disclosure_hash;
+  const now=(await owner.query<{at:Date}>('SELECT clock_timestamp() at')).rows[0]!.at.toISOString(),candidate=customerCandidateSchema.parse({candidateId:randomUUID(),caseId:seed.caseId,version:1,
+   reviewId:review.id,reviewRevision:1,reviewPayloadHash:review.payloadHash,disclosureHash,authorId:seed.principalId,createdAt:now,word:ref(wordStored),pdf:ref(approvedPdf),evidenceBook:ref(approvedBook),
+   pdfSourceSha256:wordStored.artifact.artifactSha256,converterIdentityHash:contentHash(lineage.converter)}),candidateHash=contentHash(candidate);
+  await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_RECONCILE',(client,access)=>new AssessmentCustomerDeliveryRepo(client,access,store,{preparation,workspace,sources:new AssessmentLocalTextSourceRepo(client,access)}).insertCandidate(candidate,{disclosureHash,selection:disclosure}));
+  await withLocalAssessmentCaseAccess(runtime,seed.caseId,approver,'DELIVERABLE_APPROVE_INTERNAL',(client,access)=>new AssessmentCustomerDeliveryRepo(client,access,store,{preparation,workspace,sources:new AssessmentLocalTextSourceRepo(client,access)}).approve(randomUUID(),
+   {candidateId:candidate.candidateId,candidateHash,approvedBy:approverId,approvedAt:now,disclosureReviewed:true,visualQualityReviewed:true}));
+  const recipient=(await owner.query<{contact_id:string}>('SELECT contact_id FROM public.it_management_diagnosis_case_v2 WHERE id=$1',[seed.caseId])).rows[0]!.contact_id;
+  const release=await withLocalAssessmentCaseAccess(runtime,seed.caseId,approver,'DELIVERABLE_RELEASE',(client,access)=>new AssessmentCustomerDeliveryRepo(client,access,store,{preparation,workspace,sources:new AssessmentLocalTextSourceRepo(client,access)}).authorizeRelease(candidate.candidateId,
+   {requestId:randomUUID(),expectedCandidateHash:candidateHash,recipientId:recipient,method:'IN_PERSON',reason:'Synthetic P2 acceptance only'}));
+  const receipt=Buffer.from('independent synthetic receipt '+candidate.candidateId),receiptSha=createHash('sha256').update(receipt).digest('hex'),requestId=randomUUID();
+  const execute=(metadata:{candidateId:string;recipientId:string})=>withLocalAssessmentCaseAccess(runtime,seed.caseId,approver,'DELIVERABLE_RELEASE',(client,access)=>new AssessmentCustomerDeliveryRepo(client,access,store,{preparation,workspace,sources:new AssessmentLocalTextSourceRepo(client,access),
+   verifyDeliveryEvidence:async input=>({bytes:receipt,candidateId:metadata.candidateId,recipientId:metadata.recipientId,method:input.method,deliverableSha256s:input.deliverableSha256s})}).recordDeliveryOutcome(candidate.candidateId,
+   {action:'DELIVERY_RECORDED',requestId,expectedCandidateHash:candidateHash,evidence:{kind:'IN_PERSON_ACKNOWLEDGEMENT',id:'p2-synthetic-receipt',sha256:receiptSha}}));
+  await assert.rejects(execute({candidateId:randomUUID(),recipientId:recipient}),/EVIDENCE_MISMATCH/);
+  const outcome=await execute({candidateId:candidate.candidateId,recipientId:recipient});assert.equal((outcome as {deliveryRecorded:boolean}).deliveryRecorded,true);assert.equal((release as {deliveryRecorded:boolean}).deliveryRecorded,false);
+  assert.equal((await owner.query('SELECT count(*)::int n FROM public.paid_assessment_customer_delivery_event_v1 WHERE candidate_id=$1',[candidate.candidateId])).rows[0]!.n,3);
  }finally{await runtime.end();await owner.end();}
 });

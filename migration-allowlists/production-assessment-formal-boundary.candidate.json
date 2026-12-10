@@ -1,0 +1,45 @@
+{
+  "status": "CANDIDATE_ONLY_NOT_EXECUTION_APPROVED",
+  "environment": "production",
+  "requires_foundation": [
+    "037_design_v2_paid_assessment_source_handoff.sql",
+    "038_paid_assessment_preparation_selection.sql"
+  ],
+  "role": {
+    "name": "sales_tools_assessment_runtime",
+    "login": true,
+    "superuser": false,
+    "bypass_rls": false,
+    "createdb": false,
+    "createrole": false,
+    "inherit": true,
+    "forbidden_memberships": ["sales_tools_app", "cloudsqlsuperuser"],
+    "schema_create": false,
+    "pool_max_per_instance": 1,
+    "legacy_pool_change": false,
+    "fallback_to_legacy_credentials": false
+  },
+  "ordered_sql": [
+    {"order":1,"filename":"master-revisions.sql","git_blob_id":"4c5799916f0ee27167fb6cbdf514efe95f54ec14","byte_count":1303,"sha256":"4cc4a9d98cba6b342b10dc8fe128b5553956510453412d737bf1bc7f85ce3a61"},
+    {"order":2,"filename":"workspace-drafts.sql","git_blob_id":"23ae4c38303e29c1186c798611991777e59ad5e1","byte_count":1327,"sha256":"5db123a3b816601c5b110cc677c02c1a79a8e966f34c15dd1f02c1d39962b7ae"},
+    {"order":3,"filename":"budget-drafts.sql","git_blob_id":"91759be6c2c845aa3f6f119f94c3f056e548ef80","byte_count":1363,"sha256":"8b84b85acc46cb664cdaa7192037a6dd05604c83e80095045a2078382c409a96"},
+    {"order":4,"filename":"deliverable-review.sql","git_blob_id":"5b11de63d3be835727ab40e520bf36aed8fca14b","byte_count":5439,"sha256":"612e6e825e1c58864c8d48ffe6870a5b6a9b1eee2d9f45b60df965b50d66522a"},
+    {"order":5,"filename":"case-access.sql","git_blob_id":"fa76ab58120feb4be69a10d393ba536e087df616","byte_count":8145,"sha256":"cae88d1060b2a2769889eeeac11c74a3b7273fdd25a130790d0cf7a7b616de2c"},
+    {"order":6,"filename":"local-text-source.sql","git_blob_id":"dda8a5e3288935150eb1165b03a8f6d3db15a41f","byte_count":2184,"sha256":"e3831516ef3e60783d5056fb8685292fdb9502b01bad3c2a6970273310f8ca8c"},
+    {"order":7,"filename":"local-document-source.sql","git_blob_id":"fdd1deb820c3e86af41cbfa1e1da220f2759f4f6","byte_count":4818,"sha256":"18161fdcadfdac2cf5189dc1b8fb4829124ed92529330b1a335faf949c733a2a"},
+    {"order":8,"filename":"local-evidence.sql","git_blob_id":"c2b445f90c69152aab52e00488b16788b438c4f8","byte_count":4932,"sha256":"6866a7ee782270bc46e6b59cc5687fa7a66b20f7570382b0b3bb7e594bcf6dd1"},
+    {"order":9,"filename":"standalone-review.sql","git_blob_id":"df57b21ef95c487cdc60c560dbc93fa23d56b041","byte_count":2501,"sha256":"854cfa5d28a0172bcb94d27f4ade3ae11a187200c6a23ac916c9c3fb49270b75"},
+    {"order":10,"filename":"deliverable-storage.sql","git_blob_id":"dd2e90110e53fa9bfe3cb5a38290c32a5b221894","byte_count":14317,"sha256":"c173f777db43df9e72f1443aa66d3844cc2fb5597a93fbfa72749ba0924b9196"},
+    {"order":11,"filename":"standalone-artifact-command.sql","git_blob_id":"9c0e9d561cc32493e836619f0c35134c411214cc","byte_count":4258,"sha256":"21f20723fce93092afa12be533605e36167955f48181cc8217314eda3522d794"},
+    {"order":12,"filename":"customer-delivery.sql","git_blob_id":"a41f4a340dab4b0f3bac6566bc7494cb1d887381","byte_count":11422,"sha256":"801b5d885671da5e9bf965378fb6d0e313cb613fa5dcd1cb80e2602f87ece620"},
+    {"order":13,"filename":"production-runtime-acl.candidate.sql","git_blob_id":"50fd6f2fb73b614971646d2eda148d006baaf998","byte_count":7202,"sha256":"506d0151d90cb5e5c2e73b5b770b982f5cf22e68468d6e7f0381a8cadde864ff"}
+  ],
+  "execution": {
+    "migration_number_reserved": false,
+    "role_creation_authorized": false,
+    "grant_authorized": false,
+    "secret_creation_authorized": false,
+    "route_mount_authorized": false,
+    "customer_delivery_authorized": false
+  }
+}
