@@ -9,6 +9,7 @@ test('P2a package is exact, read-only gated and impossible to execute with the c
   '037_design_v2_paid_assessment_source_handoff.sql','038_paid_assessment_preparation_selection.sql']);
  const build=readFileSync('scripts/migration/buildAssessmentProductionFoundationReleaseArtifact.cjs','utf8');
  assert.match(build,/NOT_EXECUTION_APPROVED/);assert.match(build,/Security Gate is NO-GO/);assert.match(build,/git.*show/s);
+ assert.match(build,/9fc523f155e167241dc18600bf96287039ce8800/);
  const pre=readFileSync('scripts/migration/preflightAssessmentProductionFoundation.cjs','utf8');
  const post=readFileSync('scripts/migration/verifyAssessmentProductionFoundation.cjs','utf8');
  const contract=readFileSync('scripts/migration/assessmentProductionFoundationContract.cjs','utf8');
