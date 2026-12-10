@@ -19,6 +19,7 @@ test('P2a package is exact, read-only gated and impossible to execute with the c
  assert.doesNotMatch(job,/sales_tools_assessment_runtime|ASSESSMENT_DB_PASSWORD/);
  assert.match(job,/P2A_EXECUTION_AUTHORIZED[\s\S]*value: 'false'/);
  const docker=readFileSync('Dockerfile.assessment-production-foundation.candidate','utf8');
+ assert.ok(docker.includes('gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe'));
  assert.ok(docker.includes('manifest.json ./manifest.json'));
  assert.ok(docker.includes('scripts/migration/runAssessmentProductionFoundation.cjs'));
  const runner=readFileSync('scripts/migration/runAssessmentProductionFoundation.cjs','utf8');
