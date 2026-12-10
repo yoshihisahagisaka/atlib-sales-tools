@@ -46,7 +46,7 @@ Official references:
 - The runtime adopts the PR #167 pattern using pinned Node.js 24 / Debian 13, installs Chromium and Noto CJK, applies Debian security updates, removes npm/npx, and runs as the non-root `node` user.
 - The migration target is separated into the refreshed distroless Node.js 24 non-root image. No migration content is changed.
 
-## Acceptance and remaining gate
+## Acceptance and Security Gate result
 
 Required before any staging or production change:
 
@@ -57,4 +57,21 @@ Required before any staging or production change:
 5. use the already successful Cloud Shell On-Demand Scan route for the new digests and classify all remaining Critical, High and Unknown findings;
 6. require zero unresolved Critical/High and reviewed Unknown findings under the common policy.
 
-Until those conditions pass, Security Gate remains NO-GO and production/staging traffic remains unchanged.
+All conditions above passed for tracked commit `f53efe7d1989154bf0cfaefe6f187c95c85dee42`.
+
+Immutable candidate images:
+
+| Candidate | Digest | Critical | High | Unknown | Decision |
+| --- | --- | ---: | ---: | ---: | --- |
+| Public | `sha256:e3b072e0e1c0d2cb6cb125835c6f3e895fafba7822c8fa0724825648ac9d7bc1` | 0 | 0 | 0 | GO |
+| Staff | `sha256:7e355c3213d7cc58956dbe698dbd4af1c92b27396b630bc65bd6d26e2f86e816` | 0 | 0 | 0 | GO |
+
+Cloud Shell On-Demand Scan resources:
+
+- Public: `projects/msp-zabbix/locations/asia/scans/92a9be9c-80f2-444c-8874-3973ebf3e9ca`
+- Staff: `projects/msp-zabbix/locations/asia/scans/3c03d9d1-1dac-4f5e-832f-a43bf7d81ab9`
+- Evidence directory: `$HOME/wsc-security-20261210-K94ShF/remediation-f53efe7`
+- Public result SHA-256: `c46cd3eceebae27e16a6a972238805dc5b3dc746df05bcae0f7b79cdf61aeebd`
+- Staff result SHA-256: `8100fa97ded024279432f457e3c66fd07dfab251bbe0b9e7b0cdbdde26817f72`
+
+Both images retain only 11 LOW, 8 MEDIUM and 7 MINIMAL findings; there are no Critical, High or Unknown findings requiring an exception. No expired OpenSSL exception was used. CI run `48483711998` and runtime validation build `b4c387d0-08ce-4559-a968-ff2c04ea0cf3` passed. The Security Gate for these two immutable candidate digests is GO. This decision does not deploy either image; production and staging remain unchanged.
