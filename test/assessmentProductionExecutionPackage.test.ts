@@ -11,7 +11,9 @@ test('P2a package is exact, read-only gated and impossible to execute with the c
  assert.match(build,/NOT_EXECUTION_APPROVED/);assert.match(build,/Security Gate is NO-GO/);assert.match(build,/git.*show/s);
  const pre=readFileSync('scripts/migration/preflightAssessmentProductionFoundation.cjs','utf8');
  const post=readFileSync('scripts/migration/verifyAssessmentProductionFoundation.cjs','utf8');
+ const contract=readFileSync('scripts/migration/assessmentProductionFoundationContract.cjs','utf8');
  assert.match(pre,/BEGIN READ ONLY/);assert.match(post,/BEGIN READ ONLY/);
+ assert.match(contract,/packagedManifest/);assert.match(contract,/manifest\.json/);
  const job=readFileSync('release/cloud-run-jobs/sales-tools-prod-assessment-foundation-037-038.candidate.yaml','utf8');
  assert.match(job,/P2A_ACCEPTED_IMMUTABLE_IMAGE_DIGEST_REQUIRED/);assert.match(job,/maxRetries: 0/);
  assert.doesNotMatch(job,/sales_tools_assessment_runtime|ASSESSMENT_DB_PASSWORD/);

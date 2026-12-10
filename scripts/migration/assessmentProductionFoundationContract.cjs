@@ -1,6 +1,9 @@
 'use strict';
+const fs=require('node:fs'),path=require('node:path');
 const assert=(value,label)=>{if(!value)throw Error(`ASSESSMENT_P2_FOUNDATION_CHECK_FAILED:${label}`)};
-const manifest=require('../../migration-allowlists/production-assessment-foundation-037-038.candidate.json');
+const repositoryManifest=path.resolve(__dirname,'../../migration-allowlists/production-assessment-foundation-037-038.candidate.json');
+const packagedManifest=path.resolve(__dirname,'../../manifest.json');
+const manifest=JSON.parse(fs.readFileSync(fs.existsSync(repositoryManifest)?repositoryManifest:packagedManifest,'utf8'));
 const targets=manifest.migrations.map(item=>item.filename),prior=manifest.baseline.required_applied_exact;
 const rows=(client,sql,values=[])=>client.query(sql,values).then(result=>result.rows);
 async function identity(client){
