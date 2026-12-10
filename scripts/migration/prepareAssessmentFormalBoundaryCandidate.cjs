@@ -3,7 +3,8 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process');
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
-const git=(root,args)=>execFileSync('git',['-C',root,...args]).toString().trim();
+const gitRaw=(root,args)=>execFileSync('git',['-C',root,...args]);
+const git=(root,args)=>gitRaw(root,args).toString().trim();
 const must=(v,why)=>{if(!v)throw Error('ASSESSMENT_FORMAL_CANDIDATE_INVALID:'+why)};
 function build(root,reviewed,output){
  const manifestPath=path.join(root,'migration-allowlists/production-assessment-formal-boundary.candidate.json');
@@ -14,8 +15,9 @@ function build(root,reviewed,output){
  must(git(root,['status','--porcelain'])==='','WORKTREE');
  must(m.ordered_sql.length===13&&m.ordered_sql.every((e,i)=>e.order===i+1),'ORDER');
  const files=m.ordered_sql.map(e=>{
-  const source=path.join(root,'prototypes/paid-assessment-work-tool',e.filename),raw=fs.readFileSync(source);
-  must(git(root,['hash-object','--',source])===e.git_blob_id&&raw.length===e.byte_count&&sha(raw)===e.sha256,'BYTES:'+e.filename);
+  const relative='prototypes/paid-assessment-work-tool/'+e.filename;
+  const raw=gitRaw(root,['show',reviewed+':'+relative]);
+  must(git(root,['rev-parse',reviewed+':'+relative])===e.git_blob_id&&raw.length===e.byte_count&&sha(raw)===e.sha256,'BYTES:'+e.filename);
   return {name:e.filename,raw};
  });
  must(path.isAbsolute(output)&&!fs.existsSync(output),'OUTPUT');fs.mkdirSync(output,{mode:0o700});
