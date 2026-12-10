@@ -1,0 +1,13 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --platform=linux/amd64
+      - --build-arg=SOURCE_REVISION=f5fd998d2877f1fe0d1b034b3882f6cfc62e9248
+      - --target=runtime
+      - -t
+      - asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools:wsc169-overlay-f5fd998-20261210
+      - .
+images:
+  - asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools:wsc169-overlay-f5fd998-20261210
+timeout: 1800s
