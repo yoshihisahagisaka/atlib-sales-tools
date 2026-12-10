@@ -11,6 +11,10 @@ function build(root,reviewed,output){
  const bytes=fs.readFileSync(manifestPath),m=JSON.parse(bytes);
  must(m.status==='CANDIDATE_ONLY_NOT_EXECUTION_APPROVED'&&Object.values(m.execution).every(v=>v===false),'APPROVAL');
  must(m.role.name==='sales_tools_assessment_runtime'&&m.role.pool_max_per_instance===1&&!m.role.fallback_to_legacy_credentials,'ROLE');
+ must(m.atomic_application.protocol==='EXISTING_ADVISORY_LOCK_SINGLE_TRANSACTION'&&m.atomic_application.sql_count===13&&
+  m.atomic_application.deny_before_commit&&!m.atomic_application.partial_commit_allowed&&!m.atomic_application.global_default_acl_change,'ATOMIC');
+ must(m.atomic_application.ledger_entries==='PENDING_FORMAL_NUMBERING_APPROVAL'&&m.connection.environment_prefix==='ASSESSMENT_DB_'&&
+  m.connection.pool_max_per_instance===1&&!m.connection.legacy_fallback&&m.assignment_operations.runtime_table_dml===false,'BOUNDARY');
  must(/^[a-f0-9]{40}$/.test(reviewed)&&git(root,['rev-parse','HEAD'])===reviewed,'HEAD');
  must(git(root,['status','--porcelain'])==='','WORKTREE');
  must(m.ordered_sql.length===13&&m.ordered_sql.every((e,i)=>e.order===i+1),'ORDER');
@@ -26,6 +30,7 @@ function build(root,reviewed,output){
   for(const f of files)fs.writeFileSync(path.join(output,'candidate-sql',f.name),f.raw,{flag:'wx',mode:0o600});
   fs.writeFileSync(path.join(output,'manifest.json'),bytes,{flag:'wx',mode:0o600});
   fs.writeFileSync(path.join(output,'PREPARATION_ONLY.txt'),'NO EXECUTION, ROLE, GRANT, SECRET, ROUTE MOUNT OR CUSTOMER DELIVERY APPROVAL.\n',{flag:'wx',mode:0o600});
+  fs.writeFileSync(path.join(output,'ATOMIC_APPLICATION_REQUIRED.txt'),'Apply all 13 reviewed SQL files, ACL overlay and approved ledger entries in one transaction under advisory lock (17492026,1). Formal numbering is not approved.\n',{flag:'wx',mode:0o600});
   return {event:'ASSESSMENT_FORMAL_BOUNDARY_PREPARED',reviewed,count:files.length,manifest_sha256:sha(bytes),execution_authorized:false};
  }catch(e){fs.rmSync(output,{recursive:true,force:true});throw e;}
 }

@@ -9,6 +9,19 @@ export interface AssessmentDatabaseConfig{
   socketPath?:string;
 }
 
+/** Reads only the dedicated Assessment variables. Deliberately no DB_USER,
+ * DB_PASSWORD or legacy Secret fallback. The caller supplies an individually
+ * approved Secret binding before mounting formal routes. */
+export function loadAssessmentDatabaseConfig(env:NodeJS.ProcessEnv=process.env):AssessmentDatabaseConfig{
+  const required=(name:string)=>{const value=env[name]?.trim();if(!value)throw new TypeError('ASSESSMENT_DATABASE_CONFIG_INVALID');return value;};
+  const user=required('ASSESSMENT_DB_USER');
+  if(user!=='sales_tools_assessment_runtime')throw new TypeError('ASSESSMENT_DATABASE_CONFIG_INVALID');
+  const socketPath=env.ASSESSMENT_DB_SOCKET_PATH?.trim()||undefined;
+  const port=Number(env.ASSESSMENT_DB_PORT??5432);
+  return {host:socketPath?'':required('ASSESSMENT_DB_HOST'),port,name:required('ASSESSMENT_DB_NAME'),
+    user,password:required('ASSESSMENT_DB_PASSWORD'),socketPath};
+}
+
 /** Candidate-only dedicated Assessment connection boundary.
  * It deliberately has no fallback to the legacy Sales Tools credentials and
  * does not alter the existing shared pool. Mount only after the P2 role,

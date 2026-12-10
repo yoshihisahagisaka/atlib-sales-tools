@@ -11,6 +11,12 @@ test('formal production candidate pins ordered originals, a dedicated role and n
  assert.deepEqual(manifest.requires_foundation,['037_design_v2_paid_assessment_source_handoff.sql','038_paid_assessment_preparation_selection.sql']);
  assert.deepEqual(manifest.role,{name:'sales_tools_assessment_runtime',login:true,superuser:false,bypass_rls:false,createdb:false,createrole:false,inherit:true,
   forbidden_memberships:['sales_tools_app','cloudsqlsuperuser'],schema_create:false,pool_max_per_instance:1,legacy_pool_change:false,fallback_to_legacy_credentials:false});
+ assert.deepEqual(manifest.atomic_application,{protocol:'EXISTING_ADVISORY_LOCK_SINGLE_TRANSACTION',advisory_lock:[17492026,1],role_must_exist_before_transaction:true,
+  required_foundation_ledger:['037_design_v2_paid_assessment_source_handoff.sql','038_paid_assessment_preparation_selection.sql'],sql_count:13,
+  ledger_entries:'PENDING_FORMAL_NUMBERING_APPROVAL',deny_before_commit:true,partial_commit_allowed:false,global_default_acl_change:false});
+ assert.deepEqual(manifest.connection,{environment_prefix:'ASSESSMENT_DB_',application_name:'sales-tools-assessment',pool_max_per_instance:1,
+  legacy_fallback:false,route_mount_requires_individual_approval:true});
+ assert.deepEqual(manifest.assignment_operations,{runtime_table_dml:false,privileged_append_and_revoke_workflow_required:true,audit_required:true,route_mount_blocked_until_available:true});
  for(const [index,item] of manifest.ordered_sql.entries()){
   assert.equal(item.order,index+1);
   const bytes=execFileSync('git',['show',`HEAD:prototypes/paid-assessment-work-tool/${item.filename}`]);
