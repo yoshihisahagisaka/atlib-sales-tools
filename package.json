@@ -78,6 +78,7 @@
     "@grpc/grpc-js": "1.14.7",
     "body-parser": "1.20.9",
     "brace-expansion@1.1.18": "1.1.21",
-    "proxy-addr": "2.0.8"
+    "proxy-addr": "2.0.8",
+    "unzipper": "0.12.4"
   }
 }

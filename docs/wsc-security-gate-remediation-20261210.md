@@ -1,0 +1,60 @@
+# WSC Security Gate remediation — 2026-12-10
+
+## Scope and decision
+
+This change remediates the candidate images for PR #169 only. It does not deploy a revision, alter traffic, change a database or migration, or reuse an expired vulnerability exception. Production and staging remain unchanged until new immutable digests pass the common Security Gate.
+
+The Cloud Shell scan supplied by the release owner is the baseline:
+
+| Candidate | Critical | High | Unknown |
+| --- | ---: | ---: | ---: |
+| Public `43ac6e9c…c6c51` | 0 | 4 | 8 |
+| Staff `31fc88d2…fdc0b` | 10 | 90 | 30 |
+
+The existing Cloud Shell evidence remains at `$HOME/wsc-security-20261210-K94ShF`. These counts are not attributed to the current production images.
+
+## Reused assets
+
+- PR #167 runtime pattern: Node.js 24 / Debian 13, multi-stage build, non-root execution, removal of npm/npx from the final staff runtime, and preservation of Chromium and Noto CJK fonts.
+- Existing Public distroless pattern and dedicated `Dockerfile.secumie-general`.
+- Existing WSC PDF acceptance, 29 candidate PDFs, MBE seven-page comparison, exact logo evidence and CI run `48477408885`.
+- Existing GCP project, Artifact Registry, Cloud Build, and `atlib-test-runner`; no new validation environment.
+
+Assessment application, database and migration changes from PR #167 are intentionally excluded.
+
+## Root cause and remediation
+
+### Public
+
+- The prior pinned distroless digest contained `libssl3t64 3.5.9-1~deb13u1` and `libc6 2.41-12+deb13u5`.
+- Debian publishes OpenSSL `3.5.10-1~deb13u1` and the glibc security update DSA-6693-1.
+- Official `gcr.io/distroless/nodejs24-debian13:nonroot` resolved to immutable digest `sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe`. Direct dpkg inventory extraction on the existing GCP runner verified `libssl3t64 3.5.10-1~deb13u1` and `libc6 2.41-12+deb13u6`.
+- `unzipper 0.10.14` was present only through `exceljs 4.4.0`. The Public entry point and its reachable modules do not provide Excel import/export. The build stage retains the complete dependency set, while the dedicated Public production-dependency stage removes `exceljs` and verifies that both `exceljs` and `unzipper` are absent before the distroless copy.
+
+Official references:
+
+- https://security-tracker.debian.org/tracker/source-package/openssl
+- https://security-tracker.debian.org/tracker/DSA-6693-1
+- https://github.com/GoogleContainerTools/distroless
+- https://www.npmjs.com/package/unzipper?activeTab=versions
+
+### Staff
+
+- The previous candidate used Node.js 20 on Debian 12 and retained npm plus the full browser dependency surface.
+- Staff genuinely uses `exceljs` for authenticated PIRA XLSX export, so ExcelJS is retained.
+- `unzipper` is pinned through npm `overrides` to official version `0.12.4`; the lockfile records the registry integrity. A real workbook is generated and loaded again to verify compatibility.
+- The runtime adopts the PR #167 pattern using pinned Node.js 24 / Debian 13, installs Chromium and Noto CJK, applies Debian security updates, removes npm/npx, and runs as the non-root `node` user.
+- The migration target is separated into the refreshed distroless Node.js 24 non-root image. No migration content is changed.
+
+## Acceptance and remaining gate
+
+Required before any staging or production change:
+
+1. build exact tracked source and record immutable Public and Staff digests;
+2. verify source-revision labels, non-root identity, Node startup, absence of npm/npx, Chromium startup, Noto CJK and real PDF generation;
+3. verify Public runtime excludes ExcelJS/unzipper and Staff XLSX generation/loading still passes;
+4. run affected Public, Staff, authentication/authorization, WSC and API/DB contract regressions;
+5. use the already successful Cloud Shell On-Demand Scan route for the new digests and classify all remaining Critical, High and Unknown findings;
+6. require zero unresolved Critical/High and reviewed Unknown findings under the common policy.
+
+Until those conditions pass, Security Gate remains NO-GO and production/staging traffic remains unchanged.
