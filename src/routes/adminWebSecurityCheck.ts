@@ -18,9 +18,23 @@ const nativeImport = Function('specifier', 'return import(specifier)') as (speci
 const wscCsv = () => nativeImport(pathToFileURL(path.resolve(__dirname, '../wsc/vendor/tools/wsc-phase2a/csv.mjs')).href) as Promise<{ parseCompaniesCsv(source: string): { companies: Array<{ name: string; url: string; mailDomain?: string }>; errors: Array<{ row: number; code: string }> } }>;
 
 function actor(req: Request): string { return req.staffEmail ?? 'unknown-staff'; }
+function internalErrorDetail(error: unknown): { name: string; message: string } {
+  if (!(error instanceof Error)) return { name: 'UnknownError', message: 'non-error rejection' };
+  const message = error.message
+    .replace(/https?:\/\/\S+/gi, '[URL]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL]')
+    .replace(/\b(password|secret|token|authorization)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .slice(0, 500);
+  return { name: error.name.slice(0, 100), message };
+}
 function sendError(res: Response, error: unknown): void {
   const code = error instanceof Error ? error.message : 'WSC_INTERNAL_ERROR';
-  res.status(code.startsWith('WSC_') || code.startsWith('URL_') || code.startsWith('DNS_') || code.startsWith('EXTERNAL_') ? 422 : 500).json({ error: code });
+  if (code.startsWith('WSC_') || code.startsWith('URL_') || code.startsWith('DNS_') || code.startsWith('EXTERNAL_')) {
+    res.status(422).json({ error: code }); return;
+  }
+  console.error(JSON.stringify({ event: 'wsc_diagnosis_failed', ...internalErrorDetail(error) }));
+  res.status(500).json({ error: '診断レポートの生成に失敗しました。管理担当者へお問い合わせください。' });
 }
 
 export function createAdminWebSecurityCheckRouter(service: WscSalesService): Router {
