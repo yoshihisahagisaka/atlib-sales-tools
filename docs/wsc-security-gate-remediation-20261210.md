@@ -75,3 +75,12 @@ Cloud Shell On-Demand Scan resources:
 - Staff result SHA-256: `8100fa97ded024279432f457e3c66fd07dfab251bbe0b9e7b0cdbdde26817f72`
 
 Both images retain only 11 LOW, 8 MEDIUM and 7 MINIMAL findings; there are no Critical, High or Unknown findings requiring an exception. No expired OpenSSL exception was used. CI run `48483711998` and runtime validation build `b4c387d0-08ce-4559-a968-ff2c04ea0cf3` passed. The Security Gate for these two immutable candidate digests is GO. This decision does not deploy either image; production and staging remain unchanged.
+
+## Current production risk (separate assessment)
+
+Read-only Cloud Run inspection confirmed that production still serves different images:
+
+- Public `secumie-web-general-prod`: `sha256:673231bbdec86d0bc4edfea9c7b17a0f9f48a3a2ef48e55d06e5993dc3cf3cce`, revision `secumie-web-general-prod-wsc-copy-50a1ed5`, 100% traffic.
+- Staff `sales-tools`: `sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936`, revision `sales-tools-secumie-staff-a700eab`, 100% traffic.
+
+The Staff production digest has prior scan `projects/msp-zabbix/locations/asia/scans/5a45abca-6dfc-4669-801b-871ac84c77e3` recording Critical 1, High 30 and Unknown 13. Its owner-approved exception deadline was `2026-12-05T00:00:00+09:00`, so it is expired and cannot authorize the new candidate or continued risk acceptance. No matching scan record for the exact current Public production digest was found in the inspected repository evidence. Therefore the clean candidate scans must not be attributed to production: production risk remains separately open until each exact production digest is assessed or replaced through the approved release process. This task made no production change.
