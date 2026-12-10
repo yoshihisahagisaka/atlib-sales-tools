@@ -12,7 +12,7 @@ async function main(){
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   const q=async(s,v=[]) => (await client.query(s,v)).rows;
   const identity=(await q("SELECT current_database() AS database,current_user AS principal,session_user AS session_principal,current_setting('server_version') AS server_version,current_setting('transaction_read_only') AS read_only"))[0];
-  check(identity.database===DB&&identity.principal===USER&&identity.session_principal===USER&&/^16\\./.test(identity.server_version)&&identity.read_only==='on','B_DELTA_DB_MISMATCH');
+  check(identity.database===DB&&identity.principal===USER&&identity.session_principal===USER&&identity.server_version.startsWith('16.')&&identity.read_only==='on','B_DELTA_DB_MISMATCH');
   const ledger=await q('SELECT filename,applied_at FROM public.schema_migrations ORDER BY filename');
   const roles=await q("SELECT rolname,rolcanlogin,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolbypassrls FROM pg_catalog.pg_roles WHERE rolname IN ('sales_tools_runtime','sales_tools_migration','sales_tools_app') ORDER BY rolname");
   const objects=await q("SELECT c.relname,c.relkind,pg_catalog.pg_get_userbyid(c.relowner) AS owner FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','S','i','I') ORDER BY c.relname");
