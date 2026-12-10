@@ -20,6 +20,8 @@ spec:
                 - name: cloudsql
                   mountPath: /cloudsql
               env:
+                - name: P2A_EXECUTION_AUTHORIZED
+                  value: 'false'
                 - name: DB_NAME
                   value: sales_tools
                 - name: DB_MIGRATION_USER

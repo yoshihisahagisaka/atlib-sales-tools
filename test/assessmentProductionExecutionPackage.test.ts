@@ -17,4 +17,12 @@ test('P2a package is exact, read-only gated and impossible to execute with the c
  const job=readFileSync('release/cloud-run-jobs/sales-tools-prod-assessment-foundation-037-038.candidate.yaml','utf8');
  assert.match(job,/P2A_ACCEPTED_IMMUTABLE_IMAGE_DIGEST_REQUIRED/);assert.match(job,/maxRetries: 0/);
  assert.doesNotMatch(job,/sales_tools_assessment_runtime|ASSESSMENT_DB_PASSWORD/);
+ assert.match(job,/P2A_EXECUTION_AUTHORIZED[\s\S]*value: 'false'/);
+ const docker=readFileSync('Dockerfile.assessment-production-foundation.candidate','utf8');
+ assert.ok(docker.includes('manifest.json ./manifest.json'));
+ assert.ok(docker.includes('scripts/migration/runAssessmentProductionFoundation.cjs'));
+ const runner=readFileSync('scripts/migration/runAssessmentProductionFoundation.cjs','utf8');
+ assert.ok(runner.includes("env.P2A_EXECUTION_AUTHORIZED==='true'"));
+ assert.ok(runner.indexOf('pg_try_advisory_lock')<runner.indexOf('readOnly(client,preflight)'));
+ assert.ok(runner.indexOf('readOnly(client,preflight)')<runner.indexOf('await runMigrations('));
 });

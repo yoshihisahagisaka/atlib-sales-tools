@@ -13,7 +13,7 @@ COPY --from=deps --chown=65532:65532 /app/node_modules ./node_modules
 COPY --chown=65532:65532 dist ./dist
 COPY --chown=65532:65532 migrations ./migrations
 COPY --chown=65532:65532 scripts ./scripts
-COPY --chown=65532:65532 manifest.json ./migration-release-manifest.json
+COPY --chown=65532:65532 manifest.json ./manifest.json
 USER 65532:65532
 ENTRYPOINT ["/nodejs/bin/node"]
-CMD ["dist/db/migrateCli.js"]
+CMD ["scripts/migration/runAssessmentProductionFoundation.cjs"]
