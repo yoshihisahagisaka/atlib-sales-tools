@@ -61,7 +61,7 @@ for(const kind of ['WEB','INSIGHT'] as const) test('general '+kind+' browser dia
  await page.locator('#personName').fill('Synthetic Person');await page.locator('#email').fill('synthetic@example.org');
  assert.equal(await page.locator('[name=salesContactAllowed]').isChecked(),false);
  assert.equal(await page.locator('#registeredAddress').count(),0);
- assert.equal(await page.locator('#general-form .required-mark').count(),kind==='WEB'?4:3);
+ assert.equal(await page.locator('#general-form .required-mark').count(),kind==='WEB'?5:3);
  if(kind==='WEB'){
   await page.locator('#targetUrl').fill('https://example.org/');
   await page.route('**/secumie-web/api/start',route=>route.fulfill({status:422,contentType:'application/json',body:'{"code":"DIAGNOSIS_UNAVAILABLE"}'}),{times:1});
