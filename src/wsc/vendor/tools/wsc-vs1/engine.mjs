@@ -327,7 +327,7 @@ export function evaluate(input, { rulesPath, explanationsPath } = {}) {
       finding.observation=finding.presentation.result;
     }
   }
-  return { ruleVersion: rules.ruleVersion, contentVersion: content.contentVersion, checkedAt: text(input.checkedAt), targetUrl: text(input.targetUrl), findings, internalOnly, ...(content.customer?{customerScope:content.customer.scope}:{}) };
+  return { ruleVersion: rules.ruleVersion, contentVersion: content.contentVersion, checkedAt: text(input.checkedAt), targetUrl: text(input.targetUrl), mailDomain: (text(input.mailDomain) || '').toLowerCase().replace(/\.$/, ''), findings, internalOnly, ...(content.customer?{customerScope:content.customer.scope}:{}) };
 }
 
 const TECHNICAL_HEADINGS = Object.freeze({
@@ -408,7 +408,7 @@ render = (report, company, options) => {
     }
     const key = category(finding.id); const protection = PROTECTION_COPY[key] || []; const impact = IMPACT_DETAIL_COPY[key] || [IMPACT_COPY[finding.id] || finding.knowledge]; const long = protection.length + impact.length >= 6; return `<article class="finding${finding.status === '追加確認推奨' ? ' review' : ''}${long ? ' long' : ''}">${status(finding)}<h3>${html(displayTitle(finding, options))}</h3><h4>今回の診断結果</h4><p>${html(finding.observation)}</p><h4>どのような対策なのか</h4>${paragraphs(protection)}<h4>対策が不十分だと、どうなるのか</h4>${paragraphs(impact)}</article>`; };
   const closing = `<section class="detail report-section" id="next-steps"><h2>診断結果を、これからの対策につなげるために</h2><p>今回の診断では、Webサイトやメールに関する公開設定を確認しました。</p><p>「追加確認推奨」となった項目については、現在の管理状況や他の対策の有無も含め、Webサイトの制作会社、保守会社、メール管理担当者などに確認することをおすすめします。</p><p>セキュリティ対策は、自社だけの問題ではありません。</p><p>自社のWebサイトやメールが悪用されれば、お客様や取引先にも被害が及び、信用問題や取引関係への影響につながりかねません。</p><p>今回の結果を、必要な対策を見直すきっかけとしてお役立てください。</p><div class="final-note"><b>診断の範囲について</b>${report.customerScope?paragraphs(report.customerScope):`<p>本診断はインターネット上に公開されているWebサイトやメールの設定を確認したものであり、企業全体のセキュリティ対策や安全性を評価するものではありません。</p><p>「追加確認推奨」は管理担当者や保守会社への確認をおすすめするものであり、atLIBによる追加調査を約束するものではありません。</p>`}</div></section>`;
-  const printLayout=report.customerScope?'<style>@media print{.overview .ov-item{display:grid!important;grid-template-columns:6mm minmax(0,1fr);gap:0 2mm;align-items:start;break-inside:avoid}.overview .ov-status{grid-column:2;justify-self:start}.overview .ov-item>div{min-width:0}.detail .finding,.detail .finding+.finding{break-inside:avoid!important;page-break-inside:avoid!important}.finding p{overflow-wrap:anywhere}.finding h3{break-after:avoid-page}}</style>':'';
+  const printLayout=report.customerScope?'<style>@media print{.page-header{break-after:avoid-page;page-break-after:avoid}.overview .ov-item{display:grid!important;grid-template-columns:6mm minmax(0,1fr);gap:0 2mm;align-items:start;break-inside:avoid}.overview .ov-status{grid-column:2;justify-self:start}.overview .ov-item>div{min-width:0}.detail .finding,.detail .finding+.finding{break-inside:avoid!important;page-break-inside:avoid!important}.finding p{overflow-wrap:anywhere}.finding h3{break-after:avoid-page}}</style>':'';
   return customerFacingRender(report, company, options)
     .replace(/<div class="ov-item">([\s\S]*?)<small>[\s\S]*?<\/small>/g, '<div class="ov-item">$1')
     .replace(/<span class="ov-status review">/g, '<span class="ov-status review"><span class="warning-icon" aria-hidden="true">⚠</span>')
@@ -419,6 +419,24 @@ render = (report, company, options) => {
     .replace(/<section class="detail report-section" id="next-steps">[\s\S]*?<\/section><\/body>/, `${closing}</body>`)
     .replace('</head>',printLayout+'</head>')
     .replace('</style>', '.technical-heading{display:block;font-size:.85em;color:#1F3556;overflow-wrap:anywhere;margin-bottom:3px}.warning-icon{color:#D39A00;font-size:1.05em;margin-right:3px}body{font-family:"Noto Sans JP","Noto Sans CJK JP","Yu Gothic","Meiryo",sans-serif!important}</style>');
+};
+
+// Approved SECU:MIE WEB common report frame (2026-12-10). The exact logo is
+// embedded locally so PDF rendering never needs an external request.
+const approvedCommonReportRender = render;
+render = (report, company, options) => {
+  if (!report.customerScope) return approvedCommonReportRender(report, company, options);
+  const logo = embeddedAsset('secumie-web.png', 'image/png');
+  const mailDomain = text(report.mailDomain) || new URL(report.targetUrl).hostname;
+  return approvedCommonReportRender(report, company, options)
+    .replace('<div class="cover-kicker">公開情報から見える、会社のセキュリティ</div>', `<img class="cover-logo" src="${logo}" alt="SECU:MIE WEB"><div class="cover-kicker">公開情報から見える、会社のセキュリティ</div>`)
+    .replace('<div class="cover-sub">PUBLIC WEBSITE &amp; EMAIL SECURITY REVIEW</div>', '')
+    .replace(`<span>調査対象URL：${html(company.url)}</span><span>`, `<span>調査対象URL：${html(company.url)}<br>メール診断対象：${html(mailDomain)}</span><span>`)
+    .replace(/<small>CHECK AREA<\/small>/g, '')
+    .replace(/(<section class="(?!cover)[^"]*report-section[^"]*"[^>]*>)/g, '$1<div class="page-header"><span>SECU:MIE WEB</span><span>Webセキュリティ診断レポート</span></div>')
+    .replace(`対象URL：${html(report.targetUrl)} ／ 診断日時：`, `WebサイトURL：${html(report.targetUrl)} ／ メール診断対象：${html(mailDomain)} ／ 診断日時：`)
+    .replace('<div class="final-note"><b>診断の範囲について</b>', `<div class="conversion-grid"><section><h3>今回の診断結果について、もっと詳しく知りたい</h3><p>現在ご利用の環境や事業内容を踏まえた詳細調査、具体的な改善方法、何から対策すべきかについて個別にご相談いただけます。</p><p><b>詳細調査・個別相談</b><br>本レポートのご案内元またはatLIBへご相談ください。</p></section><section><h3>自社の情報セキュリティ管理状況を知りたい</h3><p>社内の情報管理やセキュリティ対策状況を確認するための無料診断もご用意しています。</p><p><a href="https://service.atlib.jp/secumie-web/"><b>SECU:MIE WEB 無料診断</b></a></p></section></div><div class="final-note"><b>診断の範囲について</b>`)
+    .replace('</style>', `.cover-logo{width:58mm;height:auto;object-fit:contain;object-position:left center}.page-header{display:none}.conversion-grid{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:6mm 0}.conversion-grid section{border:1px solid var(--line);border-radius:12px;padding:5mm;background:#fff}.conversion-grid h3{margin-top:0;color:#187E73}.conversion-grid a{color:#176F5C}@media print{@page{size:A4;margin:14mm 13mm 16mm}.page-header{display:flex;justify-content:space-between;border-bottom:1px solid #2C7D72;padding-bottom:1.5mm;margin-bottom:8mm;font-size:7pt;font-weight:700;color:#176F5C}.report-section:not(.cover){padding-top:0!important;padding-bottom:10mm!important}.report-section:not(.cover)>h2:first-of-type{margin-top:0}.cover{position:relative;z-index:2;margin:0!important;min-height:265mm!important;height:265mm!important}.cover-logo{width:72mm}.conversion-grid{grid-template-columns:1fr 1fr;gap:4mm;margin:4mm 0}.conversion-grid section{break-inside:avoid;padding:4mm}.detail#next-steps{font-size:10pt;line-height:1.55}.detail#next-steps>p{margin:2mm 0}.detail#next-steps .final-note{font-size:8.5pt;line-height:1.4;padding:3mm;margin:3mm 0}.detail#next-steps .final-note p{margin:1.5mm 0}}</style>`);
 };
 
 function main() {
