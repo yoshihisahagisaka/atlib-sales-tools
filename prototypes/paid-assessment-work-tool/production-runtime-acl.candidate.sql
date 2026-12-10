@@ -99,7 +99,8 @@ ALTER TABLE public.paid_assessment_workspace_draft_v1 FORCE ROW LEVEL SECURITY;
 CREATE POLICY assessment_workspace_formal_read ON public.paid_assessment_workspace_draft_v1 FOR SELECT USING(
   source_case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID
   AND current_setting('atlib.assessment_mode',true)='LOCAL'
-  AND current_setting('atlib.assessment_permission',true)='WORK_READ');
+  AND current_setting('atlib.assessment_permission',true) IN
+    ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'));
 
 REVOKE ALL ON FUNCTION public.resolve_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC,sales_tools_assessment_runtime;
 REVOKE ALL ON FUNCTION public.resolve_local_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC;

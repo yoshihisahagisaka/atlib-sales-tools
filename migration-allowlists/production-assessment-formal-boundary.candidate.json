@@ -13,26 +13,107 @@
     "createdb": false,
     "createrole": false,
     "inherit": true,
-    "forbidden_memberships": ["sales_tools_app", "cloudsqlsuperuser"],
+    "forbidden_memberships": [
+      "sales_tools_app",
+      "cloudsqlsuperuser"
+    ],
     "schema_create": false,
     "pool_max_per_instance": 1,
     "legacy_pool_change": false,
     "fallback_to_legacy_credentials": false
   },
   "ordered_sql": [
-    {"order":1,"filename":"master-revisions.sql","git_blob_id":"4c5799916f0ee27167fb6cbdf514efe95f54ec14","byte_count":1282,"sha256":"62dc14e739db8cb17530e164bbc396e1e43504e8432d25dc23702996c799efc2"},
-    {"order":2,"filename":"workspace-drafts.sql","git_blob_id":"23ae4c38303e29c1186c798611991777e59ad5e1","byte_count":1305,"sha256":"f30791663db82611f697fc31d632289cf0c53ee0a23011865b424d2d162573f1"},
-    {"order":3,"filename":"budget-drafts.sql","git_blob_id":"91759be6c2c845aa3f6f119f94c3f056e548ef80","byte_count":1340,"sha256":"fbba9f63fc46fbfe58931ba4107a5ce79d1d49855414b32856bae242452d1cd0"},
-    {"order":4,"filename":"deliverable-review.sql","git_blob_id":"5b11de63d3be835727ab40e520bf36aed8fca14b","byte_count":5371,"sha256":"436420f96bbe1b5ac63001fba50e752a14340a21e3c093477213d783da74a6ed"},
-    {"order":5,"filename":"case-access.sql","git_blob_id":"fa76ab58120feb4be69a10d393ba536e087df616","byte_count":8032,"sha256":"5bf2d11b20e148f3d94bb569fadb816a527b84c4cb0187eed245e3689d3d4700"},
-    {"order":6,"filename":"local-text-source.sql","git_blob_id":"dda8a5e3288935150eb1165b03a8f6d3db15a41f","byte_count":2163,"sha256":"a654189d94e56d093d2faa86592af433fe755bc17a107afb3e0cf8000a5455fe"},
-    {"order":7,"filename":"local-document-source.sql","git_blob_id":"fdd1deb820c3e86af41cbfa1e1da220f2759f4f6","byte_count":4773,"sha256":"891b599fd91cc12153d59bd9d70ff10e6981b42e62b1398d72edb77e02749a66"},
-    {"order":8,"filename":"local-evidence.sql","git_blob_id":"c2b445f90c69152aab52e00488b16788b438c4f8","byte_count":4886,"sha256":"f022771f5dfcbb5595f06e67fd6f32eb1b0784c32503bfd48bf7d9f3c1625bbb"},
-    {"order":9,"filename":"standalone-review.sql","git_blob_id":"df57b21ef95c487cdc60c560dbc93fa23d56b041","byte_count":2474,"sha256":"4e63ee847e85c044001d6c0b50fa0622c7961e653a473ca00e7ad2693c989a2f"},
-    {"order":10,"filename":"deliverable-storage.sql","git_blob_id":"dd2e90110e53fa9bfe3cb5a38290c32a5b221894","byte_count":14238,"sha256":"a2f63cbda67fb72e53ab84af2280a652468897813d998367163fd76e1ff8d9c3"},
-    {"order":11,"filename":"standalone-artifact-command.sql","git_blob_id":"9c0e9d561cc32493e836619f0c35134c411214cc","byte_count":4218,"sha256":"d430e5f11664dd58c5110fd5d9051f6f2cfecef268b00b9b1af1476517f317be"},
-    {"order":12,"filename":"customer-delivery.sql","git_blob_id":"a41f4a340dab4b0f3bac6566bc7494cb1d887381","byte_count":11295,"sha256":"e15db9f67a8c2073bce3472138e10c2bd12d2e3b7c41928a7700a1c4b5962f59"},
-    {"order":13,"filename":"production-runtime-acl.candidate.sql","git_blob_id":"50fd6f2fb73b614971646d2eda148d006baaf998","byte_count":7202,"sha256":"506d0151d90cb5e5c2e73b5b770b982f5cf22e68468d6e7f0381a8cadde864ff"}
+    {
+      "order": 1,
+      "filename": "master-revisions.sql",
+      "git_blob_id": "4c5799916f0ee27167fb6cbdf514efe95f54ec14",
+      "byte_count": 1282,
+      "sha256": "62dc14e739db8cb17530e164bbc396e1e43504e8432d25dc23702996c799efc2"
+    },
+    {
+      "order": 2,
+      "filename": "workspace-drafts.sql",
+      "git_blob_id": "23ae4c38303e29c1186c798611991777e59ad5e1",
+      "byte_count": 1305,
+      "sha256": "f30791663db82611f697fc31d632289cf0c53ee0a23011865b424d2d162573f1"
+    },
+    {
+      "order": 3,
+      "filename": "budget-drafts.sql",
+      "git_blob_id": "91759be6c2c845aa3f6f119f94c3f056e548ef80",
+      "byte_count": 1340,
+      "sha256": "fbba9f63fc46fbfe58931ba4107a5ce79d1d49855414b32856bae242452d1cd0"
+    },
+    {
+      "order": 4,
+      "filename": "deliverable-review.sql",
+      "git_blob_id": "5b11de63d3be835727ab40e520bf36aed8fca14b",
+      "byte_count": 5371,
+      "sha256": "436420f96bbe1b5ac63001fba50e752a14340a21e3c093477213d783da74a6ed"
+    },
+    {
+      "order": 5,
+      "filename": "case-access.sql",
+      "git_blob_id": "fa76ab58120feb4be69a10d393ba536e087df616",
+      "byte_count": 8032,
+      "sha256": "5bf2d11b20e148f3d94bb569fadb816a527b84c4cb0187eed245e3689d3d4700"
+    },
+    {
+      "order": 6,
+      "filename": "local-text-source.sql",
+      "git_blob_id": "dda8a5e3288935150eb1165b03a8f6d3db15a41f",
+      "byte_count": 2163,
+      "sha256": "a654189d94e56d093d2faa86592af433fe755bc17a107afb3e0cf8000a5455fe"
+    },
+    {
+      "order": 7,
+      "filename": "local-document-source.sql",
+      "git_blob_id": "fdd1deb820c3e86af41cbfa1e1da220f2759f4f6",
+      "byte_count": 4773,
+      "sha256": "891b599fd91cc12153d59bd9d70ff10e6981b42e62b1398d72edb77e02749a66"
+    },
+    {
+      "order": 8,
+      "filename": "local-evidence.sql",
+      "git_blob_id": "c2b445f90c69152aab52e00488b16788b438c4f8",
+      "byte_count": 4886,
+      "sha256": "f022771f5dfcbb5595f06e67fd6f32eb1b0784c32503bfd48bf7d9f3c1625bbb"
+    },
+    {
+      "order": 9,
+      "filename": "standalone-review.sql",
+      "git_blob_id": "df57b21ef95c487cdc60c560dbc93fa23d56b041",
+      "byte_count": 2474,
+      "sha256": "4e63ee847e85c044001d6c0b50fa0622c7961e653a473ca00e7ad2693c989a2f"
+    },
+    {
+      "order": 10,
+      "filename": "deliverable-storage.sql",
+      "git_blob_id": "dd2e90110e53fa9bfe3cb5a38290c32a5b221894",
+      "byte_count": 14238,
+      "sha256": "a2f63cbda67fb72e53ab84af2280a652468897813d998367163fd76e1ff8d9c3"
+    },
+    {
+      "order": 11,
+      "filename": "standalone-artifact-command.sql",
+      "git_blob_id": "9c0e9d561cc32493e836619f0c35134c411214cc",
+      "byte_count": 4218,
+      "sha256": "d430e5f11664dd58c5110fd5d9051f6f2cfecef268b00b9b1af1476517f317be"
+    },
+    {
+      "order": 12,
+      "filename": "customer-delivery.sql",
+      "git_blob_id": "a41f4a340dab4b0f3bac6566bc7494cb1d887381",
+      "byte_count": 11295,
+      "sha256": "e15db9f67a8c2073bce3472138e10c2bd12d2e3b7c41928a7700a1c4b5962f59"
+    },
+    {
+      "order": 13,
+      "filename": "production-runtime-acl.candidate.sql",
+      "git_blob_id": "667ef655fd583ad36cfcd606d4a6a08e9434ba6d",
+      "byte_count": 7329,
+      "sha256": "0f14e6926bbc9bee5cf9819795fb3172d014d9e23c3c04eee97056a7ba505c43"
+    }
   ],
   "execution": {
     "migration_number_reserved": false,

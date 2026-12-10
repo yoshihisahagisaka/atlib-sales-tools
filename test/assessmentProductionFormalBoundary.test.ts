@@ -23,5 +23,11 @@ test('formal production candidate pins ordered originals, a dedicated role and n
  assert.match(sql,/REVOKE ALL ON FUNCTION public\.resolve_paid_assessment_case_access[\s\S]*sales_tools_assessment_runtime/);
  assert.match(sql,/paid_assessment_case_binding_v1','SELECT'/);assert.match(sql,/paid_assessment_case_assignment_v1','SELECT'/);
  assert.doesNotMatch(sql,/GRANT[^;]*paid_assessment_case_(?:binding|assignment)_v1[^;]*sales_tools_assessment_runtime/i);
+ const workspacePolicy=sql.slice(sql.indexOf('CREATE POLICY assessment_workspace_formal_read'),sql.indexOf('REVOKE ALL ON FUNCTION public.resolve_paid_assessment_case_access'));
+ assert.ok(workspacePolicy.includes("source_case_id=NULLIF(current_setting('atlib.assessment_case',true),'')::UUID"));
+ assert.ok(workspacePolicy.includes("current_setting('atlib.assessment_mode',true)='LOCAL'"));
+ const expectedReadOperations=['WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'];
+ for(const op of expectedReadOperations)assert.ok(workspacePolicy.includes("'"+op+"'"),op);
+ assert.ok(!workspacePolicy.includes("'WORK_WRITE'"));
  assert.ok(Object.values(manifest.execution).every(value=>value===false));
 });
