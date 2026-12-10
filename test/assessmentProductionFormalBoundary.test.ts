@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 
 test('formal production candidate pins ordered originals, a dedicated role and narrow local-only ACL',()=>{
@@ -11,7 +12,9 @@ test('formal production candidate pins ordered originals, a dedicated role and n
  assert.deepEqual(manifest.role,{name:'sales_tools_assessment_runtime',login:true,superuser:false,bypass_rls:false,createdb:false,createrole:false,inherit:true,
   forbidden_memberships:['sales_tools_app','cloudsqlsuperuser'],schema_create:false,pool_max_per_instance:1,legacy_pool_change:false,fallback_to_legacy_credentials:false});
  for(const [index,item] of manifest.ordered_sql.entries()){
-  assert.equal(item.order,index+1);const bytes=readFileSync(path.resolve('prototypes/paid-assessment-work-tool',item.filename));
+  assert.equal(item.order,index+1);
+  const bytes=execFileSync('git',['show',`HEAD:prototypes/paid-assessment-work-tool/${item.filename}`]);
+  assert.equal(execFileSync('git',['rev-parse',`HEAD:prototypes/paid-assessment-work-tool/${item.filename}`],{encoding:'utf8'}).trim(),item.git_blob_id);
   assert.equal(bytes.length,item.byte_count);assert.equal(createHash('sha256').update(bytes).digest('hex'),item.sha256);
  }
  const sql=readFileSync(path.resolve('prototypes/paid-assessment-work-tool/production-runtime-acl.candidate.sql'),'utf8');
