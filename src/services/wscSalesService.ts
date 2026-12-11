@@ -1,7 +1,7 @@
-import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WscHtmlService, type WscHtmlServiceOptions } from './wscHtmlService';
+import { withHardenedPdfPage } from './hardenedPdfRenderer';
 
 export interface WscDiagnosisResult { pdf: Buffer; filename: string }
 export interface WscSalesServiceOptions extends WscHtmlServiceOptions { renderPdf?: (html: string) => Promise<Buffer> }
@@ -32,11 +32,7 @@ export class WscPdfConcurrencyLimiter {
 
 export async function renderWscPdf(html: string): Promise<Buffer> {
   const logo = `data:image/png;base64,${fs.readFileSync(path.resolve(__dirname, '../wsc/vendor/tools/wsc-vs1/assets/secumie-web.png')).toString('base64')}`;
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const context = await browser.newContext();
-    await context.route('**/*', route => /^https?:/i.test(route.request().url()) ? route.abort() : route.continue());
-    const page = await context.newPage();
+  return withHardenedPdfPage(async page => {
     await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
     await page.emulateMedia({ media: 'print' });
     let timer: NodeJS.Timeout | undefined;
@@ -52,9 +48,7 @@ export async function renderWscPdf(html: string): Promise<Buffer> {
     } finally {
       if (timer) clearTimeout(timer);
     }
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 export class WscSalesService {

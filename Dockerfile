@@ -52,7 +52,19 @@ RUN mkdir -p /ms-playwright \
     && apt-get update \
     && apt-get install -y --no-install-recommends fonts-noto-cjk fontconfig \
     && rm -rf /var/lib/apt/lists/* \
-    && node ./node_modules/playwright/cli.js install --with-deps chromium \
+    && node ./node_modules/playwright/cli.js install --with-deps --only-shell chromium \
+    && apt-get -s purge xvfb xserver-common > /tmp/xvfb-purge-plan \
+    && cat /tmp/xvfb-purge-plan \
+    && grep -Eq '^(Remv|Purg) xvfb ' /tmp/xvfb-purge-plan \
+    && grep -Eq '^(Remv|Purg) xserver-common ' /tmp/xvfb-purge-plan \
+    && ! grep -Eq '^(Remv|Purg) (nodejs|fonts-noto-cjk|fontconfig|libexpat1|libpango-1.0-0|libpangocairo-1.0-0) ' /tmp/xvfb-purge-plan \
+    && apt-get purge -y xvfb xserver-common \
+    && apt-get -s autoremove --purge > /tmp/xvfb-autoremove-plan \
+    && cat /tmp/xvfb-autoremove-plan \
+    && ! grep -Eq '^(Remv|Purg) (nodejs|fonts-noto-cjk|fontconfig|libexpat1|libpango-1.0-0|libpangocairo-1.0-0) ' /tmp/xvfb-autoremove-plan \
+    && apt-get autoremove -y --purge \
+    && rm -f /tmp/xvfb-purge-plan /tmp/xvfb-autoremove-plan \
+    && test ! -x /usr/bin/Xvfb \
     && fc-cache -f \
     && chmod -R a+rX /ms-playwright
 RUN apt-get update \
