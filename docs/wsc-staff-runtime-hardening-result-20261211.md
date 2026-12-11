@@ -112,3 +112,5 @@ Registry Build承認前に、既存Cloud Run実行境界で `chromiumSandbox: tr
 3. 上記でも成立しない場合のみ、既存サービスを増設しない分離案の費用・安全性・変更範囲を提示する。
 
 Sandbox成立方式が確定するまで、Registry Build / Push / Scan、Staging配備、本番配備へ進まない。
+
+後続の原因切り分け、Cloud Run Fit/Gap、限定補正結果は `docs/wsc-staff-chromium-sandbox-fit-gap-20261211.md` をCanonicalとする。

@@ -61,47 +61,9 @@ NODE
 SANDBOX_STATUS=$?
 set -e
 echo "SANDBOX_STATUS=$SANDBOX_STATUS"
-echo NORMAL_PDF_LOADED_LIBRARIES
-node - <<"NODE"
-const fs = require("node:fs");
-const { chromium } = require("/app/node_modules/playwright");
-function descendants(pid, found = new Set()) {
-  if (found.has(pid)) return found;
-  found.add(pid);
-  try {
-    const children = fs.readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").trim().split(/\s+/).filter(Boolean).map(Number);
-    for (const child of children) descendants(child, found);
-  } catch {}
-  return found;
-}
-(async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block" });
-    const page = await context.newPage();
-    await context.route("**/*", route => route.abort("blockedbyclient"));
-    await page.setContent("<!doctype html><html lang=ja><body><p>承認済み正常系相当の日本語PDF</p></body></html>");
-    const pdf = await page.pdf({ format: "A4", printBackground: true });
-    if (pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("invalid PDF");
-    const root = process.pid;
-    const libraries = new Set();
-    if (root) for (const pid of descendants(root)) {
-      try {
-        for (const line of fs.readFileSync(`/proc/${pid}/maps`, "utf8").split("\n")) {
-          const file = line.match(/\s(\/[^ ]+)$/)?.[1];
-          if (file && /(expat|pango)/i.test(file)) libraries.add(file);
-        }
-      } catch {}
-    }
-    console.log(`NORMAL_PDF=PASS bytes=${pdf.length}`);
-    for (const file of [...libraries].sort()) console.log(`LOADED_LIBRARY=${file}`);
-    await context.close();
-  } finally {
-    await browser.close();
-  }
-})().catch(error => {
-  console.error(`NORMAL_PDF=FAIL ${error.message}`);
-  process.exit(3);
-});
-NODE
+if (( SANDBOX_STATUS != 0 )); then
+  echo "SANDBOX_GATE=FAIL"
+  exit "$SANDBOX_STATUS"
+fi
+echo "SANDBOX_GATE=PASS"
 '
