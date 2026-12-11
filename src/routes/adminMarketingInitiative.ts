@@ -5,7 +5,7 @@ import type { FreeDiagnosisSalesLauncherRepo } from '../services/freeDiagnosisSa
 
 const optionalUtm = z.string().trim().min(1).max(200).optional();
 const createSchema = z.object({
-  initiativeName: z.string().trim().min(1).max(200), serviceKey: z.enum(['IT_KAIZEN','BUSINESS_WEB']),
+  initiativeName: z.string().trim().min(1).max(200), serviceKey: z.enum(['IT_KAIZEN','BUSINESS_WEB','SECUMIE_WEB','SECUMIE_INSIGHT']),
   utmSource: optionalUtm, utmMedium: optionalUtm, utmCampaign: optionalUtm, utmContent: optionalUtm, utmTerm: optionalUtm,
 }).strict().refine(value => [value.utmSource,value.utmMedium,value.utmCampaign,value.utmContent,value.utmTerm].some(Boolean), {
   message: '少なくとも1つのUTM条件が必要です。',

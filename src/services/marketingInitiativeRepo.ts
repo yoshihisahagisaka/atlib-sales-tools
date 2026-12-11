@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import type { SecumieGeneralAdminRepo } from './secumieGeneralAdminRepo';
 
 export type MarketingInitiativeInput = {
   initiativeName: string;
-  serviceKey: 'IT_KAIZEN' | 'BUSINESS_WEB';
+  serviceKey: 'IT_KAIZEN' | 'BUSINESS_WEB' | 'SECUMIE_WEB' | 'SECUMIE_INSIGHT';
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
@@ -20,7 +21,7 @@ const hearingCompletedStatuses = [
   'PRELIMINARY_SCOPE_READY','REPORT_REVIEW_REQUIRED','REPORT_APPROVED','FEEDBACK_PENDING','FEEDBACK_COMPLETED','CLOSED',
 ];
 
-function map(row: Record<string, unknown>) {
+function map(row: Record<string, unknown>): any {
   return {
     initiativeId: row.initiative_id, initiativeName: row.initiative_name, serviceKey: row.service_key,
     utmSource: row.utm_source, utmMedium: row.utm_medium, utmCampaign: row.utm_campaign,
@@ -35,7 +36,7 @@ function map(row: Record<string, unknown>) {
 }
 
 export class MarketingInitiativeRepo {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool,private readonly secumie?:Pick<SecumieGeneralAdminRepo,'initiativeKpis'>) {}
 
   async create(input: MarketingInitiativeInput, actor: string) {
     try {
@@ -87,6 +88,24 @@ export class MarketingInitiativeRepo {
        ) latest_report ON true
        GROUP BY i.initiative_id ORDER BY i.created_at DESC,i.initiative_id DESC`, [hearingCompletedStatuses],
     );
-    return rows.map(map);
+    const items=rows.map(map);
+    for(const item of items){
+      if(item.serviceKey==='IT_KAIZEN')continue;
+      item.serviceKpi={status:'UNKNOWN'};
+      try{
+        if(item.serviceKey==='BUSINESS_WEB'){
+          const values=[item.utmSource,item.utmMedium,item.utmCampaign,item.utmContent,item.utmTerm];
+          const [anonymous,consultations]=await Promise.all([
+            this.pool.query(`SELECT COALESCE(sum(event_count) FILTER(WHERE event_type='diagnosis_start'),0)::int AS starts,COALESCE(sum(event_count) FILTER(WHERE event_type='diagnosis_complete'),0)::int AS completes FROM business_kaizen_anonymous_kpi_daily WHERE environment='PRODUCTION' AND utm_classification='REGISTERED' AND utm_source IS NOT DISTINCT FROM $1 AND utm_medium IS NOT DISTINCT FROM $2 AND utm_campaign IS NOT DISTINCT FROM $3 AND utm_content IS NOT DISTINCT FROM $4 AND utm_term IS NOT DISTINCT FROM $5`,values),
+            this.pool.query(`SELECT count(*)::int AS consultations FROM business_web_consultation_leads WHERE utm_source IS NOT DISTINCT FROM $1 AND utm_medium IS NOT DISTINCT FROM $2 AND utm_campaign IS NOT DISTINCT FROM $3 AND utm_content IS NOT DISTINCT FROM $4 AND utm_term IS NOT DISTINCT FROM $5 AND ($6::boolean OR created_at<$7::timestamptz)`,[...values,item.isActive,item.updatedAt]),
+          ]);
+          item.serviceKpi={status:'AVAILABLE',diagnosisStarts:anonymous.rows[0].starts,diagnosisCompletes:anonymous.rows[0].completes,consultations:consultations.rows[0].consultations,attributionMode:'EVENT_TIME_REGISTERED_NO_RETROACTIVE_RECLASSIFICATION'};
+        }else if(this.secumie){
+          const result=await this.secumie.initiativeKpis(item.serviceKey==='SECUMIE_WEB'?'WEB':'INSIGHT',[item]);
+          item.serviceKpi=result.get(String(item.initiativeId))??{status:'UNKNOWN'};
+        }
+      }catch{item.serviceKpi={status:'ERROR'};}
+    }
+    return items;
   }
 }

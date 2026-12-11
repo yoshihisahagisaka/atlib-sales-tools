@@ -158,7 +158,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let started=null;
   if(web){intake.hidden=true;started=showProgress();}
   try{
-   const response=await fetch((web?'/secumie-web':'/secumie-insight')+'/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,idempotencyKey:requestKey,accepted:true,turnstileToken:token}),signal:AbortSignal.timeout(65000)});
+   const params=new URLSearchParams(location.search),utm={};for(const [query,key] of [['utm_source','utmSource'],['utm_medium','utmMedium'],['utm_campaign','utmCampaign'],['utm_content','utmContent'],['utm_term','utmTerm']]){const value=params.get(query)?.trim();if(value)utm[key]=value;}
+   const response=await fetch((web?'/secumie-web':'/secumie-insight')+'/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,...utm,idempotencyKey:requestKey,accepted:true,turnstileToken:token}),signal:AbortSignal.timeout(65000)});
    const result=await response.json(); if(!response.ok||!result.ok)throw Error(response.status===503?'受付情報を保存できませんでした。時間をおいて再試行してください。':response.status===429?'利用上限に達しました。時間をおいて再度お試しください。':'診断を開始できませんでした。入力内容をご確認ください。');
    leadReceipt=result.leadReceipt??null;companyData=data;
    if(web){await waitMinimum(started);finishProgress();const frame=document.getElementById('report-frame');frame.srcdoc=result.html.replace('<button class="print-button" aria-label="印刷またはPDFで保存" onclick="window.print()">▣ PDFで保存・印刷</button>','');document.getElementById('web-result').hidden=false;document.getElementById('print-result').onclick=()=>frame.contentWindow.print();intake.hidden=true;const target=document.getElementById('web-result');addGuide(target,document.getElementById('web-result-actions'));addGuide(target,document.getElementById('web-result-actions-bottom'));void persistResult(target,null,result.leadSaved===true);}

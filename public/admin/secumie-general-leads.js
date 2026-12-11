@@ -77,7 +77,7 @@
    const x=await request(api+'/'+kind+'/'+encodeURIComponent(id));if(seq!==detailGeneration||!$('detail').open)return;
    activeId=x.id;activeKind=kind;$('detail-title').textContent=x.company_name+'｜'+serviceLabel(kind);
    fields('contact',[['担当者',x.person_name],['部署',x.department],['役職',x.position],['メール（未認証）',x.email],['電話番号',x.phone],['営業案内',x.sales_contact_allowed?'同意あり':'同意なし'],['同意版',x.consent_version],['同意日時',date(x.consented_at)]]);
-   fields('diagnosis',[['受付日時',date(x.received_at)],['診断状況',display(x.diagnosis_status)],['完了日時',date(x.completed_at)],...(kind==='WEB'?[['対象URL',x.target_url]]:[])]);
+   fields('diagnosis',[['受付日時',date(x.received_at)],['診断状況',display(x.diagnosis_status)],['完了日時',date(x.completed_at)],...(kind==='WEB'?[['対象URL',x.target_url]]:[]),['UTM source',x.utm_source],['UTM medium',x.utm_medium],['UTM campaign',x.utm_campaign],['UTM content',x.utm_content],['UTM term',x.utm_term]]);
    $('result').textContent=x.diagnosis_result?JSON.stringify(x.diagnosis_result,null,2):'診断結果未登録';
    renderResult(kind,x.diagnosis_result);renderGroup(x);
    const history=$('result-history');history.replaceChildren();

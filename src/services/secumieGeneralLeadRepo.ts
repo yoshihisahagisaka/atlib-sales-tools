@@ -9,7 +9,9 @@ export const generalLeadInputSchema=z.object({
  personName:z.string().trim().min(1).max(150),email:z.string().trim().email().max(254),
  department:z.string().trim().max(150).optional(),position:z.string().trim().max(150).optional(),
  phone:z.string().trim().max(50).optional(),accepted:z.literal(true),
- salesContactAllowed:z.boolean().default(false)
+ salesContactAllowed:z.boolean().default(false),
+ utmSource:z.string().trim().min(1).max(200).optional(),utmMedium:z.string().trim().min(1).max(200).optional(),
+ utmCampaign:z.string().trim().min(1).max(200).optional(),utmContent:z.string().trim().min(1).max(200).optional(),utmTerm:z.string().trim().min(1).max(200).optional()
 }).strict();
 export type GeneralLeadInput=z.input<typeof generalLeadInputSchema>;
 export type GeneralLeadStart= {id:string;receipt:string;created:boolean;status:'RECEIVED'|'COMPLETED'|'FAILED'};
@@ -33,13 +35,14 @@ export class SecumieGeneralLeadRepo{
  async begin(kind:GeneralKind,input:GeneralLeadInput,target?:string):Promise<GeneralLeadStart>{
   const v=generalLeadInputSchema.parse(input),targetUrl=normalizeGeneralTarget(kind,target);
   const receipt=this.receipt(kind,v.idempotencyKey),receiptHash=digest(receipt);
-  const canonical={kind,companyName:v.companyName,personName:v.personName,email:v.email,department:v.department||null,position:v.position||null,phone:v.phone||null,targetUrl,consentVersion:GENERAL_CONSENT_VERSION,salesContactAllowed:v.salesContactAllowed};
+  const canonical={kind,companyName:v.companyName,personName:v.personName,email:v.email,department:v.department||null,position:v.position||null,phone:v.phone||null,targetUrl,consentVersion:GENERAL_CONSENT_VERSION,salesContactAllowed:v.salesContactAllowed,
+   utmSource:v.utmSource??null,utmMedium:v.utmMedium??null,utmCampaign:v.utmCampaign??null,utmContent:v.utmContent??null,utmTerm:v.utmTerm??null};
   const payloadHash=digest(JSON.stringify(canonical));
   const inserted=await this.pool.query<{id:string;diagnosis_status:GeneralLeadStart['status']}>(`INSERT INTO secumie_general.lead
-   (kind,idempotency_key,payload_hash,receipt_hash,receipt_expires_at,company_name,person_name,email,department,position,phone,target_url,consent_version,sales_contact_allowed)
-   VALUES($1,$2,$3,$4,clock_timestamp()+interval '2 hours',$5,$6,$7,$8,$9,$10,$11,$12,$13)
+   (kind,idempotency_key,payload_hash,receipt_hash,receipt_expires_at,company_name,person_name,email,department,position,phone,target_url,consent_version,sales_contact_allowed,utm_source,utm_medium,utm_campaign,utm_content,utm_term)
+   VALUES($1,$2,$3,$4,clock_timestamp()+interval '2 hours',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
    ON CONFLICT(idempotency_key) DO NOTHING RETURNING id,diagnosis_status`,
-   [kind,v.idempotencyKey,payloadHash,receiptHash,canonical.companyName,canonical.personName,canonical.email,canonical.department,canonical.position,canonical.phone,targetUrl,canonical.consentVersion,canonical.salesContactAllowed]);
+   [kind,v.idempotencyKey,payloadHash,receiptHash,canonical.companyName,canonical.personName,canonical.email,canonical.department,canonical.position,canonical.phone,targetUrl,canonical.consentVersion,canonical.salesContactAllowed,canonical.utmSource,canonical.utmMedium,canonical.utmCampaign,canonical.utmContent,canonical.utmTerm]);
   const row=inserted.rows[0];
   if(row)return {id:row.id,receipt,created:true,status:row.diagnosis_status};
   const found=(await this.pool.query<{id:string;kind:GeneralKind;payload_hash:string;receipt_hash:string;valid:boolean;diagnosis_status:GeneralLeadStart['status']}>(`SELECT id,kind,payload_hash,receipt_hash,receipt_expires_at>clock_timestamp() AS valid,diagnosis_status FROM secumie_general.lead WHERE idempotency_key=$1`,[v.idempotencyKey])).rows[0];

@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { resolveBusinessKaizenKpiPeriod } from '../services/businessKaizenKpiService';
 import type { BusinessKaizenAnonymousKpiService } from '../services/businessKaizenAnonymousKpiService';
+
+function resolveBusinessKaizenKpiPeriod(input:{from?:string;to?:string;fiscalYear?:number}){
+ if(input.fiscalYear!==undefined){const y=input.fiscalYear;return {from:`${y}-02-01T00:00:00+09:00`,toExclusive:`${y+1}-02-01T00:00:00+09:00`};}
+ if(!input.from||!input.to||!/^(?:19|20)\d\d-\d\d-\d\d$/.test(input.from)||!/^(?:19|20)\d\d-\d\d-\d\d$/.test(input.to)||input.from>input.to)return null;
+ const end=new Date(input.to+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+1);return {from:input.from+'T00:00:00+09:00',toExclusive:end.toISOString()};
+}
 
 const query = z.object({
   from: z.string().optional(), to: z.string().optional(), fiscalYear: z.coerce.number().int().optional(),

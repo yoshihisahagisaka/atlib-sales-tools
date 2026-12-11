@@ -4,7 +4,7 @@ import { generalKinds, generalSalesStates, type SecumieGeneralAdminRepo } from '
 
 const kind=z.enum(generalKinds);
 const salesStatus=z.enum(generalSalesStates);
-const filters=z.object({kind:kind.optional(),companyName:z.string().trim().max(150).optional(),diagnosisStatus:z.enum(['RECEIVED','COMPLETED','FAILED']).optional(),consultationStatus:z.enum(['NONE','REQUESTED']).optional(),salesStatus:salesStatus.optional(),limit:z.coerce.number().int().min(1).max(100).default(50),offset:z.coerce.number().int().min(0).max(100000).default(0)}).strict();
+const filters=z.object({kind:kind.optional(),companyName:z.string().trim().max(150).optional(),diagnosisStatus:z.enum(['RECEIVED','COMPLETED','FAILED']).optional(),consultationStatus:z.enum(['NONE','REQUESTED']).optional(),salesStatus:salesStatus.optional(),utmSource:z.string().max(200).optional(),utmMedium:z.string().max(200).optional(),utmCampaign:z.string().max(200).optional(),utmContent:z.string().max(200).optional(),utmTerm:z.string().max(200).optional(),limit:z.coerce.number().int().min(1).max(100).default(50),offset:z.coerce.number().int().min(0).max(100000).default(0)}).strict();
 const key=z.object({kind,id:z.string().uuid()}).strict();
 const edit=z.object({status:salesStatus,note:z.string().trim().max(2000)}).strict();
 export function createAdminSecumieGeneralRouter(repo:Pick<SecumieGeneralAdminRepo,'list'|'detail'|'updateSales'|'linkCompany'|'unlinkCompany'>):Router{
@@ -18,7 +18,7 @@ export function createAdminSecumieGeneralRouter(repo:Pick<SecumieGeneralAdminRep
  router.get('/leads',async(req,res)=>{
   const p=filters.safeParse(req.query);
   if(!p.success){res.status(400).json({code:'INVALID_REQUEST'});return;}
-  try{res.json(await repo.list(p.data));}catch{res.status(503).json({code:'SERVICE_UNAVAILABLE'});}
+  try{const {utmSource,utmMedium,utmCampaign,utmContent,utmTerm,...rest}=p.data;const has=[utmSource,utmMedium,utmCampaign,utmContent,utmTerm].some(v=>v!==undefined);res.json(await repo.list({...rest,...(has?{initiativeUtm:{source:utmSource??null,medium:utmMedium??null,campaign:utmCampaign??null,content:utmContent??null,term:utmTerm??null}}:{})}));}catch{res.status(503).json({code:'SERVICE_UNAVAILABLE'});}
  });
  router.get('/leads/:kind/:id',async(req,res)=>{
   const p=key.safeParse(req.params);
