@@ -83,4 +83,3 @@ It contains the authenticated Build record, complete scan JSON, CycloneDX SBOM, 
 2. The lower-severity residual findings remain visible. protobufjs 7.6.6 should be evaluated in the normal dependency-maintenance lane, not changed inside this fixed P2a artifact.
 3. Owner execution approval, fresh production DB preflight, backup/PITR conditions, Job execution, and migration remain separate and were not performed.
 4. The Cloud Build service account's inability to read the Google-owned public key is documented; no IAM change is required for this acceptance because verification used an existing operator's read-only official-key path. Any future fully automated verification would require a separately approved trust/permission design.
-
