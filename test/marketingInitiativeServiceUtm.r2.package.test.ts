@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+
+const root=path.resolve(__dirname,'..');
+const read=(file:string)=>readFileSync(path.join(root,file));
+const sha=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
+const blob=(bytes:Buffer)=>createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+
+test('R2 DB-specific allowlists pin exact reviewed SQL without authorizing execution',()=>{
+ for(const manifestPath of [
+  'migration-allowlists/production-marketing-utm-r2-sales-tools-039-040.json',
+  'migration-allowlists/production-marketing-utm-r2-secumie-general-007.json',
+  'migration-allowlists/staging-marketing-utm-r2-secumie-general-007.json'
+ ]){
+  const manifest=JSON.parse(read(manifestPath).toString('utf8'));
+  assert.equal(manifest.status,'APPROVED_FOR_ARTIFACT_GENERATION');
+  assert.equal(manifest.application_rc_sha,'1859a0177a04b3d2dab02780a252e4c6737c2bd3');
+  assert.equal(manifest.release_decision.migration_execution_authorized,false);
+  assert.equal(manifest.runner.new_runner_allowed,false);
+  for(const entry of manifest.migrations){const bytes=read(entry.source_path);assert.equal(bytes.length,entry.byte_count);assert.equal(sha(bytes),entry.sha256);assert.equal(blob(bytes),entry.git_blob_id);}
+ }
+});
+
+test('R2 cross-repository and Staff candidates stay pinned and default-off',()=>{
+ const corporate=JSON.parse(read('release/marketing-utm-r2/corporate-pr80-candidate.json').toString('utf8'));
+ assert.equal(corporate.head,'431e05e3dd31f47ded5a7a04db93048cc9b76fb6');
+ assert.equal(corporate.public_url,'https://service.atlib.jp/business-web/self-check/');
+ assert.equal(corporate.public_origin,'https://service.atlib.jp');
+ assert.equal(corporate.live_readback_2026_12_12.candidate_not_live,true);
+ const staff=JSON.parse(read('release/marketing-utm-r2/staff-overlay/manifest.json').toString('utf8'));
+ assert.match(staff.status,/NOT_BUILT_SECURITY_GATE_NO_GO/);assert.equal(staff.registry_push_authorized,false);assert.equal(staff.deploy_authorized,false);assert.equal(staff.traffic_authorized,false);
+ assert.match(staff.base_image,/sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936$/);
+ const docker=read('release/marketing-utm-r2/staff-overlay/Dockerfile').toString('utf8');assert.match(docker,/FROM \$\{BASE_IMAGE\} AS candidate/);assert.doesNotMatch(docker,/apt-get|npm audit fix|gcloud|docker push/);
+});

@@ -14,7 +14,6 @@ test('R2 numbered migrations use the existing runner atomically and keep least A
  assert.equal(process.env.SECUMIE_GENERAL_STAGE_ACCEPTANCE,undefined);
  const base={host:'127.0.0.1',port:55439,max:1,connectionTimeoutMillis:5000,statement_timeout:10000};
  const sales=new Pool({...base,database:'sales_tools_r2',user:'sales_tools_migration',password:'synthetic-sales-migration'});
- const salesApp=new Pool({...base,database:'sales_tools_r2',user:'sales_tools_app',password:'synthetic-sales-app'});
  const general=new Pool({...base,database:'secumie_general',user:'secumie_general_migration_prod',password:'synthetic-general-migration'});
  const writer=new Pool({...base,database:'secumie_general',user:'secumie_general_writer_prod',password:'synthetic-general-writer'});
  const staff=new Pool({...base,database:'secumie_general',user:'secumie_general_staff_prod',password:'synthetic-general-staff'});
@@ -44,12 +43,14 @@ test('R2 numbered migrations use the existing runner atomically and keep least A
   await runMigrations(sales,salesDir);
   assert.equal((await sales.query('SELECT count(*)::int n FROM schema_migrations')).rows[0].n,7);
   assert.equal((await sales.query('SELECT initiative_id FROM marketing_initiative WHERE initiative_id=$1',[preserved])).rowCount,1);
-  await salesApp.query("INSERT INTO business_kaizen_anonymous_kpi_daily(event_date_jst,event_type,environment,origin,utm_classification) VALUES('2026-12-12','diagnosis_start','TEST','https://service.atlib.jp','UNATTRIBUTED') ON CONFLICT(event_date_jst,event_type,environment,origin,utm_classification,utm_source,utm_medium,utm_campaign,utm_content,utm_term) DO UPDATE SET event_count=business_kaizen_anonymous_kpi_daily.event_count+1");
-  await assert.rejects(salesApp.query('DELETE FROM business_kaizen_anonymous_kpi_daily'),/permission denied/);
+  for(const [service,source] of [['BUSINESS_WEB','business'],['SECUMIE_WEB','web'],['SECUMIE_INSIGHT','insight']])await sales.query('INSERT INTO marketing_initiative(initiative_name,service_key,utm_source,created_by,updated_by) VALUES($1,$2,$3,$4,$4)',[service,service,source,'test']);
+  await assert.rejects(sales.query("INSERT INTO marketing_initiative(initiative_name,service_key,utm_source,created_by,updated_by) VALUES('duplicate','SECUMIE_WEB','web','test','test')"),/duplicate key/);
+  assert.equal((await sales.query("SELECT has_table_privilege('sales_tools_app','business_kaizen_anonymous_kpi_daily','SELECT,INSERT,UPDATE') ok")).rows[0].ok,true);
+  assert.equal((await sales.query("SELECT has_table_privilege('sales_tools_app','business_kaizen_anonymous_kpi_daily','DELETE') ok")).rows[0].ok,false);
 
   await runMigrations(general,path.join(root,'design','secumie-general','production-migrations'));
-  const oldLead=(await general.query(`INSERT INTO secumie_general.lead(kind,idempotency_key,payload_hash,receipt_hash,receipt_expires_at,company_name,person_name,email,consent_version,sales_contact_allowed)
-   VALUES('WEB','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','a','b',now()+interval '1 hour','preserved','person','old@example.invalid','SECUMIE-GENERAL-LEAD-V1',false) RETURNING id`)).rows[0].id;
+  const oldLead=(await general.query(`INSERT INTO secumie_general.lead(kind,idempotency_key,payload_hash,receipt_hash,receipt_expires_at,company_name,person_name,email,target_url,consent_version,sales_contact_allowed)
+   VALUES('WEB','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',now()+interval '1 hour','preserved','person','old@example.invalid','https://example.invalid/','SECUMIE-GENERAL-LEAD-V1',false) RETURNING id`)).rows[0].id;
   const generalDir=mkdtempSync(path.join(os.tmpdir(),'marketing-r2-general-'));temp.push(generalDir);
   const generalSql=readFileSync(candidate('secumie_general','007_general_lead_utm_prod.sql'),'utf8');
   writeFileSync(path.join(generalDir,'007_general_lead_utm_prod.sql'),generalSql+'\nSELECT missing_fault_injection;\n');
@@ -68,6 +69,6 @@ test('R2 numbered migrations use the existing runner atomically and keep least A
   await assert.rejects(staff.query("UPDATE secumie_general.lead SET utm_source='changed' WHERE id=$1",[oldLead]),/permission denied/);
  }finally{
   for(const dir of temp)rmSync(dir,{recursive:true,force:true});
-  await Promise.all([sales.end(),salesApp.end(),general.end(),writer.end(),staff.end()]);
+  await Promise.all([sales.end(),general.end(),writer.end(),staff.end()]);
  }
 });
