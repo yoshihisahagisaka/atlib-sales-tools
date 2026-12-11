@@ -1,4 +1,6 @@
 # P2a Registry and P3a storage individual execution approval — 2026-12-10 JST
+> **2026-12-11 Owner-approved amendment:** For Assessment P2a only, the first-party image signature requirement and signer-absence publication STOP in this historical record are superseded by `assessment-production-p2a-google-provenance-approved-20261211.md`. All other scope restrictions, fixed build source, tag, independent execution approval and P3a conditions remain unchanged. Do not use the historical signer STOP as a reason to repeat the completed discovery.
+
 Owner approved explicitly in chat:
 「P2a正式Migration Imageの既存Registry登録・最終Digest固定・脆弱性スキャン・署名・SBOM・Provenance取得を承認します。P3a本番非公開Bucket 2件とScanner SA 1件の作成を承認します。既存成功手順を流用し、承認範囲外の変更は禁止します。本番Migration、IAM権限付与、Secret作成、Deploy、Merge、Traffic変更、顧客提出は禁止し、Security Gateを維持してください。」
 Status: OWNER APPROVED only below; neither cloud action executed by supervisor. No GCP connector in chat. Existing Security Gate NO-GO. No backup creation, new IAM binding, key/credential or Secret creation, API enablement, new SA except named scanner, new repository, deploy/Job creation/execution, migration, traffic, merge, customer delivery. Preserve staging.
