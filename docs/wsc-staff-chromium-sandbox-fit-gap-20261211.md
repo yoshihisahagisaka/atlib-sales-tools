@@ -85,7 +85,9 @@ Context、Browser、一時profileを独立した回収stepに分離した。
 
 ### CI
 
-既存Linux browser jobへStaff hardened Helper専用stepを追加した。Linuxではskip条件が成立しないため、Sandbox起動、JavaScript、HTTP(S) resource、WebSocket/Service Worker script経路、cleanupを実ブラウザで検証する。これはHelperのLinux成立証跡でありCloud Run成立証跡とは分離する。
+既存source/image/browser jobを維持し、Staff hardened Helperを独立した `staff-pdf-sandbox` jobへ追加した。Linuxではskip条件が成立しないため、Sandbox起動、JavaScript、HTTP(S) resource、WebSocket/Service Worker script経路、cleanupを実ブラウザで検証する。これはHelperのLinux成立証跡でありCloud Run成立証跡とは分離する。
+
+初回Run `48713738664` ではsource/imageがPASSし、Staff Helper試験はGitHub Ubuntu runnerのAppArmor/user namespace制限により `No usable sandbox` でFAILした。これはSkipではなく実行結果であり、Sandbox有効環境の成功証跡にはならない。後続Runでは既存Public browser受入とStaff Gateを独立jobとして記録する。
 
 ## Cloud Run限定実測計画（別承認Gate）
 

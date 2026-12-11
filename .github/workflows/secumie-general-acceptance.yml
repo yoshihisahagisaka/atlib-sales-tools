@@ -56,8 +56,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Verify Staff hardened PDF renderer on Linux
-        run: node -r ts-node/register --test test/hardenedPdfRenderer.test.ts
       - run: node -r ts-node/register --test test/secumieGeneral.browser.test.ts
         env:
           SECUMIE_REVIEW_DIR: review-evidence
@@ -68,3 +66,15 @@ jobs:
           path: review-evidence/
           if-no-files-found: error
           retention-days: 7
+  staff-pdf-sandbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verify Staff hardened PDF renderer without skips
+        run: node -r ts-node/register --test test/hardenedPdfRenderer.test.ts
