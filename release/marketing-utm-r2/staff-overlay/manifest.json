@@ -26,6 +26,9 @@
     "dist/routes/adminMarketingInitiative.js",
     "dist/routes/adminBusinessKaizenAnonymousKpi.js",
     "dist/routes/businessKaizenAnonymousEvents.js",
-    "dist/services/businessKaizenAnonymousKpiService.js"
+    "dist/services/businessKaizenAnonymousKpiService.js",
+    "dist/services/hardenedPdfRenderer.js",
+    "dist/services/wscSalesService.js",
+    "dist/services/freeDiagnosisDesignV2ReportPdf.js"
   ]
 }

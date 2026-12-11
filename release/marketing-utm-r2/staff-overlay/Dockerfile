@@ -18,6 +18,9 @@ COPY --from=build /src/dist/routes/adminMarketingInitiative.js /app/dist/routes/
 COPY --from=build /src/dist/routes/adminBusinessKaizenAnonymousKpi.js /app/dist/routes/adminBusinessKaizenAnonymousKpi.js
 COPY --from=build /src/dist/routes/businessKaizenAnonymousEvents.js /app/dist/routes/businessKaizenAnonymousEvents.js
 COPY --from=build /src/dist/services/businessKaizenAnonymousKpiService.js /app/dist/services/businessKaizenAnonymousKpiService.js
+COPY --from=build /src/dist/services/hardenedPdfRenderer.js /app/dist/services/hardenedPdfRenderer.js
+COPY --from=build /src/dist/services/wscSalesService.js /app/dist/services/wscSalesService.js
+COPY --from=build /src/dist/services/freeDiagnosisDesignV2ReportPdf.js /app/dist/services/freeDiagnosisDesignV2ReportPdf.js
 COPY --from=build /src/dist/domain/marketingUtmFilter.js /app/dist/domain/marketingUtmFilter.js
 COPY --from=build /src/dist/routes/adminBusinessWebConsultationLead.js /app/dist/routes/adminBusinessWebConsultationLead.js
 COPY --from=build /src/dist/routes/adminSecumieGeneral.js /app/dist/routes/adminSecumieGeneral.js
@@ -32,6 +35,18 @@ COPY public/admin/marketing-initiatives.html /app/public/admin/marketing-initiat
 COPY public/admin/secumie-general-leads.html /app/public/admin/secumie-general-leads.html
 COPY public/admin/secumie-general-leads.js /app/public/admin/secumie-general-leads.js
 COPY release/marketing-utm-r2/staff-overlay/verify-runtime.cjs /tmp/marketing-utm-r2-verify.cjs
+USER root
+RUN apt-get update \
+    && apt-get -s purge xvfb xserver-common > /tmp/xvfb-purge-plan \
+    && grep -Eq '^(Remv|Purg) xvfb ' /tmp/xvfb-purge-plan \
+    && grep -Eq '^(Remv|Purg) xserver-common ' /tmp/xvfb-purge-plan \
+    && ! grep -Eq '^(Remv|Purg) (nodejs|fonts-noto-cjk|fontconfig|libexpat1|libpango-1.0-0|libpangocairo-1.0-0) ' /tmp/xvfb-purge-plan \
+    && apt-get purge -y xvfb xserver-common \
+    && apt-get -s autoremove --purge > /tmp/xvfb-autoremove-plan \
+    && ! grep -Eq '^(Remv|Purg) (nodejs|fonts-noto-cjk|fontconfig|libexpat1|libpango-1.0-0|libpangocairo-1.0-0) ' /tmp/xvfb-autoremove-plan \
+    && apt-get autoremove -y --purge \
+    && rm -rf /var/lib/apt/lists/* /tmp/xvfb-purge-plan /tmp/xvfb-autoremove-plan \
+    && ! command -v Xvfb
 USER node
 RUN test "$(id -u)" != 0 && node /tmp/marketing-utm-r2-verify.cjs /app
 USER root

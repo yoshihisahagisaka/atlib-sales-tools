@@ -8,6 +8,9 @@ for(const file of [
  'dist/routes/adminBusinessKaizenAnonymousKpi.js',
  'dist/routes/businessKaizenAnonymousEvents.js',
  'dist/services/businessKaizenAnonymousKpiService.js',
+ 'dist/services/hardenedPdfRenderer.js',
+ 'dist/services/wscSalesService.js',
+ 'dist/services/freeDiagnosisDesignV2ReportPdf.js',
  'dist/domain/marketingUtmFilter.js','dist/routes/adminBusinessWebConsultationLead.js','dist/routes/adminSecumieGeneral.js',
  'dist/runtime/secumieGeneralRuntime.js','dist/server.js','dist/services/businessWebConsultationLeadRepo.js',
  'dist/services/marketingInitiativeRepo.js','dist/services/secumieGeneralAdminRepo.js','dist/services/secumieGeneralLeadRepo.js',
@@ -27,7 +30,7 @@ assert.doesNotMatch(read('dist/server.js'),/common.?kpi|common.?crm/i);
 const {createRequire}=require('node:module');
 const {execFileSync}=require('node:child_process');
 const load=createRequire(path.join(root,'dist/server.js'));
-for(const file of ["dist/config.js","dist/middleware/diagnosisLogging.js","dist/routes/adminMarketingInitiative.js","dist/routes/adminBusinessKaizenAnonymousKpi.js","dist/routes/businessKaizenAnonymousEvents.js","dist/services/businessKaizenAnonymousKpiService.js","dist/domain/marketingUtmFilter.js","dist/services/marketingInitiativeRepo.js","dist/services/secumieGeneralAdminRepo.js","dist/services/secumieGeneralLeadRepo.js"]) {
+for(const file of ["dist/config.js","dist/middleware/diagnosisLogging.js","dist/routes/adminMarketingInitiative.js","dist/routes/adminBusinessKaizenAnonymousKpi.js","dist/routes/businessKaizenAnonymousEvents.js","dist/services/businessKaizenAnonymousKpiService.js","dist/services/hardenedPdfRenderer.js","dist/services/wscSalesService.js","dist/services/freeDiagnosisDesignV2ReportPdf.js","dist/domain/marketingUtmFilter.js","dist/services/marketingInitiativeRepo.js","dist/services/secumieGeneralAdminRepo.js","dist/services/secumieGeneralLeadRepo.js"]) {
  const target=path.join(root,file);
  execFileSync(process.execPath,['--check',target]);
  load(target);
@@ -38,6 +41,7 @@ assert.equal(typeof load(path.join(root,'dist/services/businessKaizenAnonymousKp
 assert.equal(typeof load(path.join(root,'dist/routes/businessKaizenAnonymousEvents.js')).createBusinessKaizenAnonymousEventsRouter,'function');
 assert.equal(typeof load(path.join(root,'dist/routes/adminBusinessKaizenAnonymousKpi.js')).createAdminBusinessKaizenAnonymousKpiRouter,'function');
 assert.equal(typeof load(path.join(root,'dist/routes/adminMarketingInitiative.js')).createAdminMarketingInitiativeRouter,'function');
+assert.equal(typeof load(path.join(root,'dist/services/hardenedPdfRenderer.js')).withHardenedPdfPage,'function');
 const logging=load(path.join(root,'dist/middleware/diagnosisLogging.js'));
 assert.ok(!Object.hasOwn(logging.safeAccessRequest({method:'POST',url:'/api/public/business-kaizen/anonymous-events',remoteAddress:'192.0.2.1'}),'remoteAddress'));
 assert.match(read('dist/routes/adminMarketingInitiative.js'),/SECUMIE_WEB/);
