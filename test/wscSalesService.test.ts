@@ -44,7 +44,7 @@ test('limits Chromium PDF work to one active render and releases capacity after 
     lookup: async () => [{ address: '93.184.216.34' }],
     resolveTxt: async () => [],
     networkExchange: async () => ({ diagnosis }),
-    renderPdf: async () => { renders += 1; await pending; throw new Error('synthetic render failure'); },
+    renderPdf: async () => { renders += 1; if (renders === 1) { await pending; throw new Error('synthetic render failure'); } return Buffer.from('recovered'); },
   };
   const service = new WscSalesService(options, new WscPdfConcurrencyLimiter(1));
   const request = { name: '検証', url: 'https://example.org/', executor: 'staff@atlib.jp' };
@@ -55,8 +55,9 @@ test('limits Chromium PDF work to one active render and releases capacity after 
   release();
   await assert.rejects(first, /synthetic render failure/);
 
-  const recovered = new WscSalesService({ ...options, renderPdf: async () => Buffer.from('recovered') }, new WscPdfConcurrencyLimiter(1));
-  assert.deepEqual((await recovered.diagnose(request)).pdf, Buffer.from('recovered'));
+  // Reuse the same service and limiter: a fresh limiter cannot prove recovery.
+  assert.deepEqual((await service.diagnose(request)).pdf, Buffer.from('recovered'));
+  assert.equal(renders, 2);
 });
 
 test('reuses the WSC CSV parser for BOM, quoted fields, and invalid rows', async () => {
