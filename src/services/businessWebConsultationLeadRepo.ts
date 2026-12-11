@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import {appendInitiativeConditions,type InitiativeUtm} from '../domain/marketingUtmFilter';
 import type { ConsultationPreparation, ConsultationLeadStatus, DiagnosisSnapshot } from '../domain/businessWebConsultation';
 
 export interface BusinessWebConsultationLeadInput {
@@ -19,6 +20,6 @@ export class BusinessWebConsultationLeadRepo {
     return { id: existing.rows[0].id, created: false };
   }
   async updateStatus(id: string, status: ConsultationLeadStatus): Promise<boolean> { const result = await this.pool.query('UPDATE business_web_consultation_leads SET status=$2,updated_at=now() WHERE id=$1', [id,status]); return (result.rowCount ?? 0) > 0; }
-  async list(status?: ConsultationLeadStatus) { const q=status?'WHERE status=$1':''; const r=await this.pool.query(`SELECT id,company_name,person_name,status,scheduled_at,diagnosis_snapshot,created_at FROM business_web_consultation_leads ${q} ORDER BY created_at DESC LIMIT 200`,status?[status]:[]); return r.rows; }
+  async list(status?: ConsultationLeadStatus,initiativeUtm?:InitiativeUtm) { const clauses:string[]=[],values:unknown[]=[];if(status){values.push(status);clauses.push('status=$1');}if(initiativeUtm)appendInitiativeConditions(clauses,values,initiativeUtm,'','created_at');const q=clauses.length?'WHERE '+clauses.join(' AND '):'';const r=await this.pool.query(`SELECT id,company_name,person_name,status,scheduled_at,diagnosis_snapshot,created_at FROM business_web_consultation_leads ${q} ORDER BY created_at DESC LIMIT 200`,values);return r.rows; }
   async findById(id:string) { const r=await this.pool.query('SELECT * FROM business_web_consultation_leads WHERE id=$1',[id]); return r.rows[0]??null; }
 }

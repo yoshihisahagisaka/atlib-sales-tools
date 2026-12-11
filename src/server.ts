@@ -126,7 +126,7 @@ async function main(): Promise<void> {
   const generalAdminPool=process.env.SECUMIE_GENERAL_ADMIN_ENABLED==='true'
     ?createPool({db:loadGeneralLeadDatabaseConfig('staff')},{max:1,connectionTimeoutMillis:5000}):undefined;
   generalAdminPool?.on('error',()=>logger.error({event:'secumie_general_admin_pool_error'},'General lead database unavailable'));
-  const serviceMarketingInitiativeRepo=new MarketingInitiativeRepo(pool,generalAdminPool?new SecumieGeneralAdminRepo(generalAdminPool):undefined);
+  const serviceMarketingInitiativeRepo=new MarketingInitiativeRepo(pool,generalAdminPool?new SecumieGeneralAdminRepo(generalAdminPool):undefined,config.businessKaizenAnonymousKpi.enabled&&config.businessKaizenAnonymousKpi.environment==='PRODUCTION'&&process.env.BUSINESS_KAIZEN_ANONYMOUS_KPI_PUBLIC_READY==='true');
   const itManagementDiagnosisRepo = new ItManagementDiagnosisRepo(pool);
   const preparationRepo = new DiagnosisPreparationRepo(pool);
   const preparationProvider = new AnthropicPreDiagnosisProvider(config.aiAssist.anthropicApiKey);

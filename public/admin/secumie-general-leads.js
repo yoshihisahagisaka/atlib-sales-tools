@@ -13,8 +13,15 @@
 
  for(const key of ['NEW','CONTACTED','PROPOSAL','WON','LOST','CLOSED'])for(const id of ['sales-filter','sales-status']){const o=document.createElement('option');o.value=key;o.textContent=states[key];$(id).append(o);}
  let offset=0,activeId=null,activeKind=null,generation=0,detailGeneration=0,candidateGeneration=0;
+ const utmNames=['utmSource','utmMedium','utmCampaign','utmContent','utmTerm'];
+ const initial=new URLSearchParams(location.search),filterForm=$('filters');
+ for(const k of ['kind',...utmNames,'receivedBefore']){const value=initial.get(k);if(value!==null)filterForm.elements.namedItem(k).value=value;}
+ function updateInitiativeNote(){const selected=utmNames.some(k=>filterForm.elements.namedItem(k).value.trim());const before=filterForm.elements.namedItem('receivedBefore').value;$('initiative-filter-note').textContent=selected?'施策絞り込み：UTM5完全一致（空欄は未設定）、テスト除外'+(before?'、受付日時 '+date(before)+' より前':''):'通常検索：上部の件数は全体集計';}
+ for(const k of utmNames){filterForm.elements.namedItem(k).addEventListener('input',()=>{filterForm.elements.namedItem('receivedBefore').value='';updateInitiativeNote();});}
+ $('clear-initiative').onclick=()=>{for(const k of [...utmNames,'receivedBefore'])filterForm.elements.namedItem(k).value='';offset=0;load();};
  async function load(){
   const seq=++generation;
+  updateInitiativeNote();
   $('status').textContent='取得中…';$('rows').replaceChildren();$('prev').disabled=true;$('next').disabled=true;
   const query=new URLSearchParams({limit:'50',offset:String(offset)});
   for(const [k,v] of new FormData($('filters')))if(v)query.set(k,String(v));

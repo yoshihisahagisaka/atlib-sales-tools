@@ -158,7 +158,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let started=null;
   if(web){intake.hidden=true;started=showProgress();}
   try{
-   const params=new URLSearchParams(location.search),utm={};for(const [query,key] of [['utm_source','utmSource'],['utm_medium','utmMedium'],['utm_campaign','utmCampaign'],['utm_content','utmContent'],['utm_term','utmTerm']]){const value=params.get(query)?.trim();if(value)utm[key]=value;}
+   const params=new URLSearchParams(location.search),utm={};let invalidUtm=false;for(const [query,key] of [['utm_source','utmSource'],['utm_medium','utmMedium'],['utm_campaign','utmCampaign'],['utm_content','utmContent'],['utm_term','utmTerm']]){const values=params.getAll(query),value=values[0]?.trim();if(values.length>1||(value&&(value.length>200||value.includes('\u0000')))){invalidUtm=true;continue;}if(value)utm[key]=value;}if(invalidUtm)for(const key of Object.keys(utm))delete utm[key];
    const response=await fetch((web?'/secumie-web':'/secumie-insight')+'/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,...utm,idempotencyKey:requestKey,accepted:true,turnstileToken:token}),signal:AbortSignal.timeout(65000)});
    const result=await response.json(); if(!response.ok||!result.ok)throw Error(response.status===503?'受付情報を保存できませんでした。時間をおいて再試行してください。':response.status===429?'利用上限に達しました。時間をおいて再度お試しください。':'診断を開始できませんでした。入力内容をご確認ください。');
    leadReceipt=result.leadReceipt??null;companyData=data;

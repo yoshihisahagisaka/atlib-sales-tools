@@ -1,10 +1,11 @@
 import type { Pool } from 'pg';
+import {appendInitiativeConditions,type InitiativeUtm} from '../domain/marketingUtmFilter';
 
 export const generalKinds = ['WEB','INSIGHT'] as const;
 export const generalSalesStates = ['NEW','CONTACTED','PROPOSAL','WON','LOST','CLOSED'] as const;
 export type GeneralKind = typeof generalKinds[number];
 export type GeneralSalesState = typeof generalSalesStates[number];
-export type GeneralLeadFilters = { kind?:GeneralKind; companyName?:string; diagnosisStatus?:'RECEIVED'|'COMPLETED'|'FAILED'; consultationStatus?:'NONE'|'REQUESTED'; salesStatus?:GeneralSalesState; initiativeUtm?:{source:string|null;medium:string|null;campaign:string|null;content:string|null;term:string|null}; limit:number; offset:number };
+export type GeneralLeadFilters = { kind?:GeneralKind; companyName?:string; diagnosisStatus?:'RECEIVED'|'COMPLETED'|'FAILED'; consultationStatus?:'NONE'|'REQUESTED'; salesStatus?:GeneralSalesState; initiativeUtm?:InitiativeUtm; limit:number; offset:number };
 
 const columns = 'l.id,l.kind,l.received_at,l.company_name,l.person_name,l.target_url,l.diagnosis_status,l.consultation_status,l.notification_status,COALESCE(g.sales_status,l.sales_status) AS sales_status,l.sales_contact_allowed,l.is_test,l.company_group_id,g.company_name AS group_name,l.utm_source,l.utm_medium,l.utm_campaign,l.utm_content,l.utm_term';
 const from=' FROM secumie_general.lead l LEFT JOIN secumie_general.company_group g ON g.id=l.company_group_id';
@@ -18,11 +19,11 @@ export class SecumieGeneralAdminRepo {
   if(input.diagnosisStatus)add('l.diagnosis_status',input.diagnosisStatus);
   if(input.consultationStatus)add('l.consultation_status',input.consultationStatus);
   if(input.salesStatus)add('COALESCE(g.sales_status,l.sales_status)',input.salesStatus);
-  if(input.initiativeUtm)for(const [column,value] of Object.entries({utm_source:input.initiativeUtm.source,utm_medium:input.initiativeUtm.medium,utm_campaign:input.initiativeUtm.campaign,utm_content:input.initiativeUtm.content,utm_term:input.initiativeUtm.term})){values.push(value);clauses.push(`l.${column} IS NOT DISTINCT FROM $${values.length}`);}
+  if(input.initiativeUtm){clauses.push('NOT l.is_test');appendInitiativeConditions(clauses,values,input.initiativeUtm,'l.','l.received_at');}
   const where=clauses.join(' AND ');
   const count=await this.pool.query('SELECT count(*)::int AS total'+from+' WHERE '+where,values);
   const rows=await this.pool.query('SELECT '+columns+from+' WHERE '+where+' ORDER BY l.received_at DESC,l.id LIMIT $'+(values.length+1)+' OFFSET $'+(values.length+2),[...values,input.limit,input.offset]);
-  const summary=await this.pool.query("SELECT count(*)::int AS received,count(*) FILTER (WHERE l.diagnosis_status='COMPLETED')::int AS completed,count(*) FILTER (WHERE l.consultation_status='REQUESTED')::int AS consultations,count(DISTINCT COALESCE(l.company_group_id,l.id)) FILTER (WHERE COALESCE(g.sales_status,l.sales_status)='NEW')::int AS new_leads,count(*) FILTER (WHERE l.kind='WEB' AND l.diagnosis_status='COMPLETED')::int AS web_completed,count(*) FILTER (WHERE l.kind='INSIGHT' AND l.diagnosis_status='COMPLETED')::int AS insight_completed"+from+" WHERE NOT l.is_test");
+  const summary=await this.pool.query("SELECT count(*)::int AS received,count(*) FILTER (WHERE l.diagnosis_status='COMPLETED')::int AS completed,count(*) FILTER (WHERE l.consultation_status='REQUESTED')::int AS consultations,count(DISTINCT COALESCE(l.company_group_id,l.id)) FILTER (WHERE COALESCE(g.sales_status,l.sales_status)='NEW')::int AS new_leads,count(*) FILTER (WHERE l.kind='WEB' AND l.diagnosis_status='COMPLETED')::int AS web_completed,count(*) FILTER (WHERE l.kind='INSIGHT' AND l.diagnosis_status='COMPLETED')::int AS insight_completed"+from+(input.initiativeUtm?" WHERE "+where:" WHERE NOT l.is_test"),input.initiativeUtm?values:[]);
   return {items:rows.rows,total:count.rows[0].total,summary:summary.rows[0]};
  }
  async initiativeKpis(kind:GeneralKind,initiatives:Array<{initiativeId:string;isActive:boolean;updatedAt:unknown;utmSource:string|null;utmMedium:string|null;utmCampaign:string|null;utmContent:string|null;utmTerm:string|null}>){
