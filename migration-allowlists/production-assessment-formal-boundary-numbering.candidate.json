@@ -1,0 +1,24 @@
+{
+  "status": "CANDIDATE_ONLY_NOT_RESERVED_NOT_EXECUTION_APPROVED",
+  "baseline_ledger_count": 40,
+  "post_ledger_count": 53,
+  "manifest_sha256": "d477fd8d99531b5cd50a6791b98732b258f07f512639558c318949aa6779bb3f",
+  "advisory_lock": [17492026, 1],
+  "migration_numbers_reserved": false,
+  "execution_approved": false,
+  "ordered_ledger_candidates": [
+    "039_paid_assessment_work_pattern_revisions.sql",
+    "040_paid_assessment_workspace_drafts.sql",
+    "041_paid_assessment_budget_drafts.sql",
+    "042_paid_assessment_deliverable_review.sql",
+    "043_paid_assessment_case_access.sql",
+    "044_paid_assessment_local_text_source.sql",
+    "045_paid_assessment_local_document_source.sql",
+    "046_paid_assessment_local_evidence.sql",
+    "047_paid_assessment_standalone_review.sql",
+    "048_paid_assessment_deliverable_storage.sql",
+    "049_paid_assessment_standalone_artifact_command.sql",
+    "050_paid_assessment_customer_delivery.sql",
+    "051_paid_assessment_production_runtime_acl.sql"
+  ]
+}
