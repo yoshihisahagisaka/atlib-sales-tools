@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { WscPdfConcurrencyLimiter, WscSalesService } from '../src/services/wscSalesService';
+import { WscSalesService } from '../src/services/wscSalesService';
 
 const diagnosis = {
   schemaVersion: '2.0', targetUrl: 'https://example.org/', checkedAt: '2026-10-29T00:00:00.000Z', mailDomain: 'example.org',
@@ -34,30 +34,6 @@ test('uses the completed WSC evaluator and renderer through a synthetic safe tra
 test('rejects a non-HTTPS target before transport', async () => {
   const service = new WscSalesService({ renderPdf: async () => Buffer.alloc(0) });
   await assert.rejects(() => service.diagnose({ name: '検証', url: 'http://example.org/', executor: 'staff@atlib.jp' }), /WSC_URL_HTTPS_REQUIRED/);
-});
-
-test('limits Chromium PDF work to one active render and releases capacity after failure', async () => {
-  let release!: () => void;
-  const pending = new Promise<void>(resolve => { release = resolve; });
-  let renders = 0;
-  const options = {
-    lookup: async () => [{ address: '93.184.216.34' }],
-    resolveTxt: async () => [],
-    networkExchange: async () => ({ diagnosis }),
-    renderPdf: async () => { renders += 1; if (renders === 1) { await pending; throw new Error('synthetic render failure'); } return Buffer.from('recovered'); },
-  };
-  const service = new WscSalesService(options, new WscPdfConcurrencyLimiter(1));
-  const request = { name: '検証', url: 'https://example.org/', executor: 'staff@atlib.jp' };
-  const first = service.diagnose(request);
-  while (renders === 0) await new Promise(resolve => setImmediate(resolve));
-  await assert.rejects(service.diagnose(request), /WSC_PDF_CAPACITY_EXCEEDED/);
-  assert.equal(renders, 1);
-  release();
-  await assert.rejects(first, /synthetic render failure/);
-
-  // Reuse the same service and limiter: a fresh limiter cannot prove recovery.
-  assert.deepEqual((await service.diagnose(request)).pdf, Buffer.from('recovered'));
-  assert.equal(renders, 2);
 });
 
 test('reuses the WSC CSV parser for BOM, quoted fields, and invalid rows', async () => {

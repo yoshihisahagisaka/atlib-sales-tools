@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Pool } from 'pg';
+import { chromium } from 'playwright';
 import { contentHash } from '../domain/diagnosisReport';
 import type { DesignV2ReportContent, DesignV2ReportFactCandidate, DesignV2ReportSection } from '../domain/freeDiagnosisDesignV2Report';
-import { withHardenedPdfPage } from './hardenedPdfRenderer';
 
 export class FreeDiagnosisDesignV2ReportPdfError extends Error {
   constructor(public readonly status: number, public readonly code: string) {
@@ -207,7 +207,11 @@ export function renderApprovedDesignV2ReportHtml(content: DesignV2ReportContent)
 }
 
 export async function renderApprovedDesignV2ReportPdf(html: string): Promise<Buffer> {
-  return withHardenedPdfPage(async page => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext();
+    await context.route('**/*', route => /^https?:/i.test(route.request().url()) ? route.abort() : route.continue());
+    const page = await context.newPage();
     await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
     await page.emulateMedia({ media: 'print' });
     let timeout: NodeJS.Timeout | undefined;
@@ -217,7 +221,9 @@ export async function renderApprovedDesignV2ReportPdf(html: string): Promise<Buf
     ]).finally(() => { if (timeout) clearTimeout(timeout); }));
     if (pdf.length < 1_000 || pdf.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('DESIGN_V2_PDF_INVALID_OUTPUT');
     return pdf;
-  });
+  } finally {
+    await browser.close();
+  }
 }
 
 function safeFilePart(value: string): string {
