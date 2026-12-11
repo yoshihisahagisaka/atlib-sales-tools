@@ -33,7 +33,9 @@ function build(root,reviewed,output){
   const foundation=gitRaw(root,['show',reviewed+':migration-allowlists/production-assessment-foundation-037-038.candidate.json']);
   must(sha(foundation)==='83c3028084f8b38cce2518f741bfa197fce52067e0de2beb7250846541551af1','FOUNDATION_MANIFEST_HASH');
   fs.writeFileSync(path.join(output,'foundation-manifest.json'),foundation,{flag:'wx',mode:0o600});
-  for(const relative of ['migration-allowlists/production-assessment-formal-boundary-numbering.candidate.json','scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs']){
+  for(const relative of ['migration-allowlists/production-assessment-formal-boundary-numbering.candidate.json','scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs',
+   'scripts/migration/runAssessmentProductionFormalBoundary.cjs','scripts/migration/verifyAssessmentProductionFormalBoundary.cjs',
+   'Dockerfile.assessment-production-formal-boundary.candidate']){
    const target=path.join(output,path.basename(relative));fs.writeFileSync(target,fs.readFileSync(path.join(root,relative)),{flag:'wx',mode:0o600});
   }
   fs.writeFileSync(path.join(output,'PREPARATION_ONLY.txt'),'NO EXECUTION, ROLE, GRANT, SECRET, ROUTE MOUNT OR CUSTOMER DELIVERY APPROVAL.\n',{flag:'wx',mode:0o600});

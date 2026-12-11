@@ -105,10 +105,13 @@ async function verifyLedger(client,expected,label){
  const rows=(await client.query('SELECT filename FROM public.schema_migrations ORDER BY filename')).rows.map(x=>x.filename).sort();
  must(equal(rows,[...expected].sort()),label);
 }
-async function verifyBaseline(client,bundle){
+async function verifyIdentity(client,mode){
  const identity=(await client.query("SELECT current_database() AS name,current_setting('server_version') AS version,current_user AS actor,session_user AS session_actor")).rows[0];
- // Still isolated-only. Production requires a separately reviewed execution boundary.
- must(/^assessment_(?:test|acceptance|isolated)_/.test(identity.name)&&/^16\\./.test(identity.version)&&identity.actor==='sales_tools_migration'&&identity.session_actor===identity.actor,'DATABASE_IDENTITY');
+ const databaseOk=mode==='production'?identity.name==='sales_tools':/^assessment_(?:test|acceptance|isolated)_/.test(identity.name);
+ must(databaseOk&&/^16\./.test(identity.version)&&identity.actor==='sales_tools_migration'&&identity.session_actor===identity.actor,'DATABASE_IDENTITY');
+}
+async function verifyBaseline(client,bundle,mode='isolated'){
+ await verifyIdentity(client,mode);
  await verifyLedger(client,bundle.baseline,'BASELINE_LEDGER');
  await verifyRole(client,ROLE);
  const defaults=await client.query(`SELECT 1 FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
@@ -149,15 +152,15 @@ async function verifyPostflight(client,bundle){
  must(resolver.rows[0].local_exec&&!resolver.rows[0].core_exec,'RESOLVER_ACL');
 }
 
-async function runAtomic(pool,root,approval,hooks={}){
+async function runAtomicMode(pool,root,approval,hooks,mode){
  const bundle=loadBundle(root,approval),client=await pool.connect();let locked=false,inTransaction=false;
  try{
   const lock=await client.query('SELECT pg_try_advisory_lock($1,$2) AS locked',LOCK);
   must(lock.rows[0]?.locked===true,'LOCK_BUSY');locked=true;
-  await verifyBaseline(client,bundle);
+  await verifyBaseline(client,bundle,mode);
   await client.query('BEGIN');inTransaction=true;
   await client.query("SET LOCAL lock_timeout='10s'");await client.query("SET LOCAL statement_timeout='5min'");
-  await verifyBaseline(client,bundle);
+  await verifyBaseline(client,bundle,mode);
   for(let i=0;i<bundle.files.length;i++){
    const file=bundle.files[i];await client.query(file.sql);
    await client.query('INSERT INTO public.schema_migrations(filename) VALUES($1)',[file.ledger]);
@@ -169,6 +172,12 @@ async function runAtomic(pool,root,approval,hooks={}){
  }catch(error){if(inTransaction)await client.query('ROLLBACK');throw error;}
  finally{try{if(locked)await client.query('SELECT pg_advisory_unlock($1,$2)',LOCK);}finally{client.release();}}
 }
+async function runAtomic(pool,root,approval,hooks={}){return runAtomicMode(pool,root,approval,hooks,'isolated');}
+async function runProductionAtomic(pool,root,approval,hooks={}){
+ const p=approval&&approval.production;
+ must(p&&p.approval_id&&p.project==='msp-zabbix'&&p.region==='asia-northeast1'&&p.instance==='msp-customer-portal-db'&&p.database==='sales_tools'&&p.migration_actor==='sales_tools_migration','PRODUCTION_APPROVAL');
+ return runAtomicMode(pool,root,approval,hooks,'production');
+}
 
 async function main(){
  const root=process.cwd(),approvalPath=process.argv[2];must(approvalPath,'APPROVAL_PATH');
@@ -179,4 +188,4 @@ async function main(){
  try{console.log(JSON.stringify(await runAtomic(pool,root,approval)));}finally{await pool.end();}
 }
 if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1});
-module.exports={loadBundle,runAtomic};
+module.exports={loadBundle,runAtomic,runProductionAtomic,verifyPostflight,verifyIdentity};

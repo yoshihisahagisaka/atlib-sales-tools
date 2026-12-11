@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 
 const atomic=require('../scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs');
@@ -32,4 +33,14 @@ test('rejects altered manifest hash, ledger mapping and advisory lock before DB 
  const names=[...approved.ordered_ledger_candidates];names[0]='039_unreviewed.sql';
  assert.throws(()=>atomic.loadBundle(root,{...approved,ordered_ledger_candidates:names}),/LEDGER_NAMES/);
  assert.equal(atomic.loadBundle(root,approved).baseline.length,40);
+});
+
+test('production wrapper and independent verifier remain disabled without separate approval',()=>{
+ const run=spawnSync(process.execPath,['scripts/migration/runAssessmentProductionFormalBoundary.cjs'],{encoding:'utf8',env:{}});
+ assert.notEqual(run.status,0);assert.match(run.stderr,/ASSESSMENT_P2B_PRODUCTION_REJECTED:AUTHORIZATION/);
+ const verify=spawnSync(process.execPath,['scripts/migration/verifyAssessmentProductionFormalBoundary.cjs'],{encoding:'utf8',env:{}});
+ assert.notEqual(verify.status,0);assert.match(verify.stderr,/ASSESSMENT_P2B_POSTFLIGHT_REJECTED:READ_ONLY_GUARD/);
+ const docker=readFileSync(path.resolve('Dockerfile.assessment-production-formal-boundary.candidate'),'utf8');
+ assert.match(docker,/P2B_EXECUTION_AUTHORIZED=false/);assert.match(docker,/USER 65532:65532/);
+ assert.match(docker,/verifyAssessmentProductionFormalBoundary\.cjs/);
 });
