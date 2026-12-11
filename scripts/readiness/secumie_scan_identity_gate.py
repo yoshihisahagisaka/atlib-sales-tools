@@ -11,6 +11,7 @@ import argparse
 import collections
 import json
 import re
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -47,7 +48,7 @@ def _run(command, label, runner=subprocess.run):
 def _list_command(scan_id):
     # No --limit/--filter/--flatten: gcloud follows all API pages.
     return (
-        "gcloud", "artifacts", "docker", "images", "list-vulnerabilities",
+        "gcloud.cmd" if os.name == "nt" else "gcloud", "artifacts", "docker", "images", "list-vulnerabilities",
         scan_id, "--format=json", "--project=" + PROJECT, "--quiet",
     )
 
@@ -65,7 +66,7 @@ def read_existing_scan(scan_id, runner=subprocess.run):
 def scan_image_and_read(expected_image, runner=subprocess.run):
     require(IMAGE_RE.fullmatch(expected_image) is not None, "EXPECTED_IMAGE_INVALID")
     command = [
-        "gcloud", "artifacts", "docker", "images", "scan", expected_image,
+        "gcloud.cmd" if os.name == "nt" else "gcloud", "artifacts", "docker", "images", "scan", expected_image,
         "--remote", "--location=" + LOCATION,
         "--format=json", "--project=" + PROJECT, "--quiet",
     ]

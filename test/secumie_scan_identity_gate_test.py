@@ -7,7 +7,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/readiness"))
 from secumie_scan_identity_gate import (IdentityStop, TrustedRead,
-    read_existing_scan, scan_image_and_read, validate_scan_identity)
+    _list_command, read_existing_scan, scan_image_and_read, validate_scan_identity)
 
 PUBLIC = "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/secumie-general@sha256:" + "e" * 64
 STAFF = "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:" + "7" * 64
@@ -18,8 +18,7 @@ def row(resource, package_type="OS"):
         "effectiveSeverity": "LOW", "packageIssue": [{"packageType": package_type}]}}
 
 def command(scan=SCAN):
-    return ("gcloud", "artifacts", "docker", "images", "list-vulnerabilities",
-            scan, "--format=json", "--project=msp-zabbix", "--quiet")
+    return _list_command(scan)
 
 def trusted(rows, invoked=None):
     return TrustedRead(SCAN, rows, command(), invoked)
