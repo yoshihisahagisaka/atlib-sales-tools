@@ -33,3 +33,25 @@ All new SQL remains unnumbered. Production ledger read-only verification must pr
 - Corporate Business Self Check still needs the already-designed event sender/widget/CSP release; backend availability alone does not produce events.
 - Staff image Security Gate remains NO-GO after the expired exception and invalid substituted scan. A new release must use the corrected scan-identity gate and approved Staff Security Gate lane.
 - Production image build/push, migrations, deploy, traffic, and merge require separate approval.
+
+## R1 delta acceptance — 2026-12-11 JST
+
+- Handoff ZIP SHA-256: `af7ee60e230d368e1d2b733810061f5a3c42be57e663e94ca4c0918beb543707`; packaged `apply-r1.cjs` SHA-256: `4e94df0fbc8c78d7936688a356669571d92a86737da24c46a556a54a79d59f5a`, matching `SHA256SUMS.txt`.
+- Applied by the packaged transformer to clean fixed HEAD `42f2ae8c6a42a9279852906c757e8bc59981e484`. Source delta commit: `73bb38bf28229a5a866aa3821dc2fbbf3db06851`.
+- `git diff --check` PASS and TypeScript build PASS. Packaged tests: Unit 9/9 PASS, Chromium Browser 1/1 PASS, disposable local-only PostgreSQL 16 delta 1/1 PASS. The PG fixture used loopback port 55439 and the existing synthetic roles, then was removed.
+- Affected existing acceptance only: Marketing Initiative / PR #100 anonymous KPI / SECU:MIE runtime-admin 23/23 PASS; existing service-UTM delta 3/3 PASS with `TS_NODE_FILES=true`. Historical unrelated suites were not rerun.
+- Browser acceptance covered the packaged management UI and drill-down. Public WEB/Insight `/api/start` tuple/absent/malformed intake and unchanged completion/consultation/revision flows remain a release-candidate E2E gate; no Production submission was made.
+
+## Production read-only ledger / owner / ACL evidence — 2026-12-11 JST
+
+- Sales Tools was queried with `sales_tools_migration` inside `BEGIN READ ONLY`; PostgreSQL `16.16`, database `sales_tools`, `transaction_read_only=on`. Every ledger entry is present once through `038_paid_assessment_preparation_selection.sql`; `034_marketing_initiative_v1.sql` is present once. `marketing_initiative` owner is `sales_tools_migration`; the observed ACL is unchanged (`sales_tools_app=arwd`, owner full privileges).
+- The old 036 verifier correctly stopped with `UNEXPECTED_MIGRATION` because 037 and 038 now exist; it is stale evidence, not a database failure. The full read-only ledger resolves the next Sales Tools candidates as 039 and 040 for the two currently unnumbered, independently reviewed SQL files. Exact assignment/order still requires migration-owner approval and refreshed manifests/runbooks; no file was renamed in this PR.
+- SECU:MIE General was queried with `secumie_general_migration_prod` inside `BEGIN READ ONLY`; PostgreSQL `16.16`, database `secumie_general`, `transaction_read_only=on`. Ledger 001–006 is exact, once each; `schema_migrations` and all five application tables are owned by `secumie_general_migration_prod`. Migration/writer/staff roles remain non-superuser, non-createdb, non-createrole, non-replication, non-bypass-RLS with limits 1/4/40 and no writer/staff membership in the migration role. The next candidate is 007; the SQL remains unnumbered pending approval.
+- No Production DDL, DML, migration, role, grant, IAM, Secret, service, traffic, registry, or deployment change was made.
+
+## Runtime assembly and remaining release gates
+
+- Current Staff is `sales-tools-secumie-staff-a700eab`, serving 100% at digest `sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936`.
+- The checked-in `release/secumie-general-staff-wsc-overlay/` is a four-WSC-file overlay over the earlier phase-3 image and does not copy the R1 server/routes/repositories/admin assets. Therefore `src/server.ts` typecheck is not sufficient release evidence. A future approved Staff candidate must assemble the R1 files on the actual `a700eab...` lineage while preserving the WSC overlay, dedicated pools, configuration, and rollback identity; this PR does not build or push that candidate.
+- Business anonymous backend remains default-off for Production until the already-designed Corporate sender/widget, Turnstile, CSP, `BUSINESS_KAIZEN_ANONYMOUS_KPI_PUBLIC_READY=true`, end-to-end evidence, and explicit release approval are complete. Consultation counts remain independent.
+- Staff Security Gate remains NO-GO: the existing image has unresolved observed findings and no valid reusable exception. A new digest requires the approved scan-identity/security lane and explicit owner decision. Public WEB/Insight image/security gates remain separate.
