@@ -7,6 +7,29 @@ export interface WscDiagnosisResult { pdf: Buffer; filename: string }
 export interface WscSalesServiceOptions extends WscHtmlServiceOptions { renderPdf?: (html: string) => Promise<Buffer> }
 const safeFilename = (name: string): string => name.replace(/[\\/:*?"<>|]/g, '_').trim() || '名称未設定';
 
+export class WscPdfCapacityError extends Error {
+  constructor() {
+    super('WSC_PDF_CAPACITY_EXCEEDED');
+    this.name = 'WscPdfCapacityError';
+  }
+}
+
+export class WscPdfConcurrencyLimiter {
+  private active = 0;
+
+  constructor(private readonly maximum = 1) {}
+
+  async run<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.active >= this.maximum) throw new WscPdfCapacityError();
+    this.active += 1;
+    try {
+      return await operation();
+    } finally {
+      this.active -= 1;
+    }
+  }
+}
+
 export async function renderWscPdf(html: string): Promise<Buffer> {
   const logo = `data:image/png;base64,${fs.readFileSync(path.resolve(__dirname, '../wsc/vendor/tools/wsc-vs1/assets/secumie-web.png')).toString('base64')}`;
   const browser = await chromium.launch({ headless: true });
@@ -35,10 +58,13 @@ export async function renderWscPdf(html: string): Promise<Buffer> {
 }
 
 export class WscSalesService {
-  constructor(private readonly options: WscSalesServiceOptions = {}) {}
+  constructor(
+    private readonly options: WscSalesServiceOptions = {},
+    private readonly pdfLimiter = new WscPdfConcurrencyLimiter(),
+  ) {}
   async diagnose(input: { name: string; url: string; executor: string; mailDomain?: string }): Promise<WscDiagnosisResult> {
     const { html } = await new WscHtmlService(this.options).diagnose(input);
-    const pdf = await (this.options.renderPdf ?? renderWscPdf)(html);
+    const pdf = await this.pdfLimiter.run(() => (this.options.renderPdf ?? renderWscPdf)(html));
     return { pdf, filename: `${safeFilename(input.name)}_Webセキュリティ診断レポート.pdf` };
   }
 }
