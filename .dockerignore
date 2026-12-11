@@ -15,6 +15,10 @@
 !scripts/
 !scripts/readiness/
 !scripts/readiness/verifySecumieMigrationManifest.cjs
+!release/
+!release/marketing-utm-r2/
+!release/marketing-utm-r2/staff-overlay/
+!release/marketing-utm-r2/staff-overlay/verify-runtime.cjs
 !prototypes/pira-union-diagnosis-v2/
 !prototypes/pira-union-diagnosis-v2/**
 **/.env*
