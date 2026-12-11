@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pdfBrowserEnvironment, withHardenedPdfPage } from '../src/services/hardenedPdfRenderer';
+import { mkdtemp, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { cleanupPdfRendererResources, pdfBrowserEnvironment, withHardenedPdfPage } from '../src/services/hardenedPdfRenderer';
 
 test('passes only the PDF browser environment allowlist', () => {
   const environment = pdfBrowserEnvironment('/tmp/pdf-profile', {
@@ -24,10 +27,28 @@ test('passes only the PDF browser environment allowlist', () => {
   });
 });
 
+test('cleanup attempts context, browser, and profile independently', async () => {
+  const profileDirectory = await mkdtemp(path.join(tmpdir(), 'pdf-cleanup-test-'));
+  const attempted: string[] = [];
+  const failures = await cleanupPdfRendererResources({
+    context: { close: async () => { attempted.push('context'); throw new Error('synthetic context failure'); } },
+    browser: { close: async () => { attempted.push('browser'); throw new Error('synthetic browser failure'); } },
+    profileDirectory,
+  });
+  assert.deepEqual(attempted, ['context', 'browser']);
+  assert.deepEqual(failures, ['context', 'browser']);
+  await assert.rejects(stat(profileDirectory));
+});
+
 test('hardened Chromium disables script and all external requests', { timeout: 30_000, skip: process.platform === 'win32' && 'Windows headless shell sandbox cannot create a renderer process' }, async () => {
   await withHardenedPdfPage(async page => {
     await page.setContent(`<!doctype html><html><body>
-      <script>document.body.dataset.script = 'executed'; fetch('https://example.invalid/leak')</script>
+      <script>
+        document.body.dataset.script = 'executed';
+        fetch('https://example.invalid/leak');
+        new WebSocket('wss://example.invalid/socket');
+        navigator.serviceWorker.register('https://example.invalid/worker.js');
+      </script>
       <img src="https://example.invalid/image.png"><p lang="ja">日本語PDF</p>
     </body></html>`, { waitUntil: 'load', timeout: 10_000 });
     assert.equal(await page.locator('body').getAttribute('data-script'), null);
