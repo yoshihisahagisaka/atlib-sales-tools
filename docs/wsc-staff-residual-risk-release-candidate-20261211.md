@@ -72,4 +72,36 @@ Four source CRITICAL with lower effective severity require explicit documented h
 
 Actual reviewed PR source Dockerfile nonroot USER node, Node24, no npm/npx, Chromium --with-deps, fixed Japanese fonts. Overlay copies only four UI/error-boundary files, unchanged OS and dependencies. WSC src/server.ts mounts admin route with adminAuthGate and 2mb JSON; src/routes/adminWebSecurityCheck.ts strict name/url/email limits and CSV limit, serial browser diagnosis, no raw archive endpoint in this route; src/services/wscSalesService.ts headless Chromium, HTTP(S) interception, setContent 30s, PDF 60s, browser finally-close; src/services/freeDiagnosisDesignV2ReportPdf.ts existing concurrency limiter max2 and escaped HTML. These are source controls, not process/network isolation or proof all shared Sales Tools routes are safe. Chromium sandbox and file/data/blob/WebSocket/worker/service-worker/redirect behavior are not independently demonstrated. WSC outbound diagnostic acquisition is distinct from PDF render. Authentication and nonroot alone do not eliminate shared SA/DB/secret risks.
 
+## Exact-digest owner exception — 2026-12-12 JST
+
+The system owner explicitly accepts the unresolved residual risk for the exact
+Staff image below as a one-off exception to the common `Critical 0 / High 0`
+release criterion. This is risk acceptance, not remediation, a severity change,
+or a clean Security Gate result.
+
+- image: `asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b`
+- scan: `projects/msp-zabbix/locations/asia/scans/c053add6-2cac-43ab-becd-55889e5b7fe2`
+- observed effective findings: Critical 0 / High 12 / Unknown 3
+- risk owner: system owner
+- initial review due: 2027-01-12 JST
+- review cadence: monthly; no automatic extension
+- monitoring: daily official-fix availability review
+- immediate reassessment triggers: a compatible official fix, exploitation or
+  KEV/advisory information, severity change, or XML/DTD/SVG/font/markup/rendering
+  input or execution-path change
+
+The owner acknowledges that Expat and Pango reachability remains unresolved and
+that memory-corruption and resource-exhaustion impact remains possible. All CVE,
+package/version, source severity and effective severity records above remain
+unchanged. The expired OpenSSL exception is not reused. This exception applies
+only to the listed immutable digest and does not transfer to another digest,
+service, environment, rebuild, or rescan result.
+
+The exception authorizes the existing release procedure for this exact image,
+including a 0% production candidate, preflight, explicit traffic promotion,
+bounded production acceptance, and rollback to the verified prior revision.
+It does not authorize new functionality, dependency or runtime redesign, a new
+build or scan, DB migration, IAM/Secret changes, Public WEB/Insight changes, or
+PR merge.
+
 Codex: reuse exact digest existing image/inspection evidence, existing route/auth/SSRF/CSV/PDF/XLSX tests and accepted business outputs. One bounded static+runtime read-only investigation of actual full shared Staff image (not only WSC), no cloud mutation or scan. Use existing saved inventories and prior runtime logs if enough. Confirm binary/package source mapping (source package vs installed binary), dependency reasons, no cupsd or Xvfb affected config/listeners, no privileged ACL/xattr calls or attacker-writeable font paths, no untrusted Perl archive/YAML path. Check complete source/route graph (including public routes on shared service, AI/PDF imports, PIRA XLSX, XML/SVG/fonts, arbitrary HTML/URL/input) and actual parser/renderer config, bounded acquisition/input/timeout/concurrency, identity/secret/egress access, runtime sandbox/child process behavior. Avoid exploit payloads or production probes; benign negative fixtures in existing isolated VM only if needed. Use existing report render and limiter patterns for narrow remediation only if a concrete missing control is found. If all checks prove conditions, prepare one exact digest-scoped risk acceptance ticket with CVE-wise evidence, compensating controls, reason no compatible fix, risk owner, monthly review and immediate fix/exploitation/exposure trigger; proposed review date 2027-01-11 (not automatic exception expiry), no expired exception, no automatic approval. Unknown/actual reachable serious memory corruption or unbounded abuse remains STOP until mitigation or evidence-backed owner decision. Do not relax gate to ship. No new image if no code/dependency change; if necessary one controlled change and one new digest scan with exact resourceUri/complete count and provenance. Final approval requires separate owner decision and existing 0% tagged restricted business acceptance, 1 GiB established resource baseline, production rollback target, explicit traffic approval. Do not conflate WSC release with Assessment construction or image security. Existing #168 approved P2a/P3a only, no new evidence of execution.
