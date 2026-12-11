@@ -31,7 +31,7 @@ test('R2 cross-repository and Staff candidates stay pinned and default-off',()=>
  assert.equal(corporate.public_origin,'https://service.atlib.jp');
  assert.equal(corporate.live_readback_2026_12_12.candidate_not_live,true);
  const staff=JSON.parse(read('release/marketing-utm-r2/staff-overlay/manifest.json').toString('utf8'));
- assert.match(staff.status,/NOT_BUILT_SECURITY_GATE_NO_GO/);assert.equal(staff.registry_push_authorized,false);assert.equal(staff.deploy_authorized,false);assert.equal(staff.traffic_authorized,false);
+ assert.match(staff.status,/SECURITY_GATE_NO_GO/);assert.equal(staff.registry_push_authorized,true);assert.equal(staff.deploy_authorized,false);assert.equal(staff.traffic_authorized,false);
  assert.match(staff.base_image,/sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936$/);
  const docker=read('release/marketing-utm-r2/staff-overlay/Dockerfile').toString('utf8');assert.match(docker,/FROM \$\{BASE_IMAGE\} AS candidate/);assert.match(docker,/apt-get purge -y xvfb xserver-common/);assert.doesNotMatch(docker,/npm audit fix|gcloud|docker push/);
 });
