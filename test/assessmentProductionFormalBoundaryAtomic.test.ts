@@ -14,7 +14,7 @@ test('P2b atomic package is fail-closed until numbering and execution are approv
  assert.equal(bundle.files.length,13);assert.equal(bundle.files[12].source,'production-runtime-acl.candidate.sql');
  assert.deepEqual(bundle.files.map((f:{ledger:string})=>f.ledger),candidate.ordered_ledger_candidates);
  const runner=readFileSync(path.resolve('scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs'),'utf8');
- assert.match(runner,/pg_advisory_lock/);assert.match(runner,/BEGIN/);assert.match(runner,/ROLLBACK/);assert.match(runner,/COMMIT/);
+ assert.match(runner,/pg_try_advisory_lock/);assert.match(runner,/BEGIN/);assert.match(runner,/ROLLBACK/);assert.match(runner,/COMMIT/);
  assert.doesNotMatch(runner,/runMigrations/,'the file-at-a-time generic runner must not be used');
 });
 
@@ -24,4 +24,12 @@ test('offline preparation keeps candidate SQL outside the generic migration dire
  assert.match(prepare,/production-assessment-formal-boundary-numbering\.candidate\.json/);
  assert.throws(()=>atomic.loadBundle(root),/APPROVAL/);
  assert.equal(candidate.status,'CANDIDATE_ONLY_NOT_RESERVED_NOT_EXECUTION_APPROVED');
+});
+
+test('rejects altered manifest hash, ledger mapping and advisory lock before DB connection',()=>{
+ assert.throws(()=>atomic.loadBundle(root,{...approved,manifest_sha256:'0'.repeat(64)}),/MANIFEST_HASH/);
+ assert.throws(()=>atomic.loadBundle(root,{...approved,advisory_lock:[17492026,2]}),/LOCK_IDENTITY/);
+ const names=[...approved.ordered_ledger_candidates];names[0]='039_unreviewed.sql';
+ assert.throws(()=>atomic.loadBundle(root,{...approved,ordered_ledger_candidates:names}),/LEDGER_NAMES/);
+ assert.equal(atomic.loadBundle(root,approved).baseline.length,40);
 });

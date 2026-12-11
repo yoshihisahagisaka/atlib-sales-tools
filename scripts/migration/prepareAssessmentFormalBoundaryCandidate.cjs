@@ -30,6 +30,9 @@ function build(root,reviewed,output){
   fs.mkdirSync(path.join(output,'candidate-sql'),{mode:0o700});
   for(const f of files)fs.writeFileSync(path.join(output,'candidate-sql',f.name),f.raw,{flag:'wx',mode:0o600});
   fs.writeFileSync(path.join(output,'manifest.json'),bytes,{flag:'wx',mode:0o600});
+  const foundation=gitRaw(root,['show',reviewed+':migration-allowlists/production-assessment-foundation-037-038.candidate.json']);
+  must(sha(foundation)==='83c3028084f8b38cce2518f741bfa197fce52067e0de2beb7250846541551af1','FOUNDATION_MANIFEST_HASH');
+  fs.writeFileSync(path.join(output,'foundation-manifest.json'),foundation,{flag:'wx',mode:0o600});
   for(const relative of ['migration-allowlists/production-assessment-formal-boundary-numbering.candidate.json','scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs']){
    const target=path.join(output,path.basename(relative));fs.writeFileSync(target,fs.readFileSync(path.join(root,relative)),{flag:'wx',mode:0o600});
   }

@@ -5,16 +5,76 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const canonicalManifest=b=>Buffer.from(b.toString('utf8').replace(/\r?\n/g,'\r\n'),'utf8');
 const fail=why=>{throw Error('ASSESSMENT_P2B_ATOMIC_REJECTED:'+why)};
 const must=(value,why)=>{if(!value)fail(why)};
+const MANIFEST_SHA='d477fd8d99531b5cd50a6791b98732b258f07f512639558c318949aa6779bb3f';
+const FOUNDATION_SHA='83c3028084f8b38cce2518f741bfa197fce52067e0de2beb7250846541551af1';
+const FOUNDATION_PATH='migration-allowlists/production-assessment-foundation-037-038.candidate.json';
+const ROLE='sales_tools_assessment_runtime';
+const LOCK=Object.freeze([17492026,1]);
+const LEDGER_NAMES=Object.freeze([
+  "039_paid_assessment_work_pattern_revisions.sql",
+  "040_paid_assessment_workspace_drafts.sql",
+  "041_paid_assessment_budget_drafts.sql",
+  "042_paid_assessment_deliverable_review.sql",
+  "043_paid_assessment_case_access.sql",
+  "044_paid_assessment_local_text_source.sql",
+  "045_paid_assessment_local_document_source.sql",
+  "046_paid_assessment_local_evidence.sql",
+  "047_paid_assessment_standalone_review.sql",
+  "048_paid_assessment_deliverable_storage.sql",
+  "049_paid_assessment_standalone_artifact_command.sql",
+  "050_paid_assessment_customer_delivery.sql",
+  "051_paid_assessment_production_runtime_acl.sql"
+]);
+const TABLES=Object.freeze([
+  "paid_assessment_work_pattern_revision_v1",
+  "paid_assessment_workspace_draft_v1",
+  "paid_assessment_budget_draft_v1",
+  "paid_assessment_case_binding_v1",
+  "paid_assessment_case_assignment_v1",
+  "paid_assessment_local_text_source_v1",
+  "paid_assessment_document_reservation_v1",
+  "paid_assessment_document_original_v1",
+  "paid_assessment_local_evidence_revision_v1",
+  "paid_assessment_standalone_review_v1",
+  "paid_assessment_deliverable_reservation_v1",
+  "paid_assessment_deliverable_reservation_event_v1",
+  "paid_assessment_deliverable_storage_v1",
+  "paid_assessment_deliverable_artifact_v1",
+  "paid_assessment_deliverable_review_event_v1",
+  "paid_assessment_standalone_artifact_command_v1",
+  "paid_assessment_customer_candidate_v1",
+  "paid_assessment_customer_delivery_event_v1",
+  "paid_assessment_customer_artifact_manifest_v1"
+]);
+const NO_ACCESS=new Set(["paid_assessment_budget_draft_v1","paid_assessment_case_binding_v1","paid_assessment_case_assignment_v1"]);
+const READ_ONLY=new Set(["paid_assessment_work_pattern_revision_v1","paid_assessment_workspace_draft_v1"]);
+const FORCE_RLS=new Set(["paid_assessment_workspace_draft_v1","paid_assessment_local_text_source_v1","paid_assessment_document_reservation_v1","paid_assessment_document_original_v1","paid_assessment_local_evidence_revision_v1","paid_assessment_standalone_review_v1","paid_assessment_deliverable_reservation_v1","paid_assessment_deliverable_reservation_event_v1","paid_assessment_deliverable_storage_v1","paid_assessment_deliverable_artifact_v1","paid_assessment_deliverable_review_event_v1","paid_assessment_standalone_artifact_command_v1","paid_assessment_customer_candidate_v1","paid_assessment_customer_delivery_event_v1","paid_assessment_customer_artifact_manifest_v1"]);
+const SOURCE_TABLES=['company','contact','it_management_diagnosis_case_v2','diagnosis_reports','management_feedback_decisions','paid_assessment_source_handoff_v2','paid_assessment_preparation_selection_v1'];
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function loadFoundation(root){
+ const packaged=path.join(root,'foundation-manifest.json');
+ let raw=fs.existsSync(packaged)?fs.readFileSync(packaged):fs.readFileSync(path.join(root,FOUNDATION_PATH));
+ // P2a's accepted SHA is over exact Git blob bytes, not checkout CRLF.
+ if(sha(raw)!==FOUNDATION_SHA&&!fs.existsSync(packaged))raw=execFileSync('git',['-C',root,'show','HEAD:'+FOUNDATION_PATH]);
+ must(sha(raw)===FOUNDATION_SHA,'FOUNDATION_MANIFEST_HASH');
+ const f=JSON.parse(raw);
+ const ledger=[...f.baseline.required_applied_exact,...f.migrations.map(x=>x.filename)];
+ must(ledger.length===40&&new Set(ledger).size===40,'FOUNDATION_LEDGER_CONTRACT');
+ return ledger.sort();
+}
 
 function loadBundle(root,approval){
  const packagedManifest=path.join(root,'manifest.json');
  let manifestBytes=canonicalManifest(fs.readFileSync(fs.existsSync(packagedManifest)?packagedManifest:path.join(root,'migration-allowlists/production-assessment-formal-boundary.candidate.json')));
- const numbering=approval||JSON.parse(fs.readFileSync(path.join(root,'migration-allowlists/production-assessment-formal-boundary-numbering.candidate.json')));
+ const packagedNumbering=path.join(root,'production-assessment-formal-boundary-numbering.candidate.json');
+ const numbering=approval||JSON.parse(fs.readFileSync(fs.existsSync(packagedNumbering)?packagedNumbering:path.join(root,'migration-allowlists/production-assessment-formal-boundary-numbering.candidate.json')));
  const manifest=JSON.parse(manifestBytes);
- must(sha(manifestBytes)===numbering.manifest_sha256,'MANIFEST_HASH');
+ must(sha(manifestBytes)===MANIFEST_SHA&&numbering.manifest_sha256===MANIFEST_SHA,'MANIFEST_HASH');
  must(numbering.status==='APPROVED_FOR_SINGLE_ATOMIC_EXECUTION'&&numbering.migration_numbers_reserved===true&&numbering.execution_approved===true,'APPROVAL');
  must(numbering.baseline_ledger_count===40&&numbering.post_ledger_count===53,'LEDGER_COUNTS');
- must(Array.isArray(numbering.ordered_ledger_candidates)&&numbering.ordered_ledger_candidates.length===13&&new Set(numbering.ordered_ledger_candidates).size===13,'LEDGER_NAMES');
+ must(equal(numbering.ordered_ledger_candidates,LEDGER_NAMES),'LEDGER_NAMES');
+ must(equal(numbering.advisory_lock,LOCK),'LOCK_IDENTITY');
+ must(manifest.role.name===ROLE,'ROLE_IDENTITY');
  must(manifest.ordered_sql.length===13&&manifest.atomic_application.protocol==='EXISTING_ADVISORY_LOCK_SINGLE_TRANSACTION','MANIFEST');
  const files=manifest.ordered_sql.map((item,index)=>{
   const packaged=path.join(root,'candidate-sql',item.filename),working=path.join(root,'prototypes/paid-assessment-work-tool',item.filename);
@@ -26,58 +86,74 @@ function loadBundle(root,approval){
   must(bytes.length===item.byte_count&&sha(bytes)===item.sha256&&item.order===index+1,'SQL:'+item.filename);
   return {source:item.filename,ledger:numbering.ordered_ledger_candidates[index],sql:bytes.toString('utf8')};
  });
- return {manifest,numbering,files};
+ return {manifest,numbering,files,baseline:loadFoundation(root)};
 }
 
 async function verifyRole(client,role){
- const result=await client.query(`SELECT rolname,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit,rolcanlogin
+ const result=await client.query(`SELECT rolname,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit,rolcanlogin,rolreplication
    FROM pg_roles WHERE rolname=$1`,[role]);
  must(result.rowCount===1,'RUNTIME_ROLE_MISSING');
  const r=result.rows[0];
- must(!r.rolsuper&&!r.rolbypassrls&&!r.rolcreatedb&&!r.rolcreaterole&&r.rolinherit&&r.rolcanlogin,'RUNTIME_ROLE_FLAGS');
- const memberships=await client.query(`SELECT 1 FROM pg_auth_members m JOIN pg_roles member ON member.oid=m.member
-   JOIN pg_roles parent ON parent.oid=m.roleid WHERE member.rolname=$1 AND parent.rolname=ANY($2::text[])`,[role,['sales_tools_app','cloudsqlsuperuser']]);
+ must(!r.rolsuper&&!r.rolbypassrls&&!r.rolcreatedb&&!r.rolcreaterole&&!r.rolreplication&&r.rolinherit&&r.rolcanlogin,'RUNTIME_ROLE_FLAGS');
+ const memberships=await client.query(`SELECT 1 FROM pg_auth_members m JOIN pg_roles member ON member.oid=m.member WHERE member.rolname=$1`,[role]);
  must(memberships.rowCount===0,'RUNTIME_ROLE_MEMBERSHIP');
  const schema=await client.query(`SELECT has_schema_privilege($1,'public','CREATE') AS can_create`,[role]);
  must(schema.rows[0]&&!schema.rows[0].can_create,'RUNTIME_SCHEMA_CREATE');
 }
 
-async function verifyBaseline(client,bundle){
- const identity=(await client.query(`SELECT current_database() AS name,current_setting('server_version') AS version,current_user AS actor`)).rows[0];
- must(/^assessment_(?:test|acceptance|isolated)_/.test(identity.name)&&/^16\./.test(identity.version)&&identity.actor==='sales_tools_migration','DATABASE_IDENTITY');
- const count=Number((await client.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n);
- must(count===bundle.numbering.baseline_ledger_count,'BASELINE_LEDGER');
- const foundation=await client.query(`SELECT filename FROM public.schema_migrations WHERE filename=ANY($1::text[])`,[bundle.manifest.requires_foundation]);
- must(foundation.rowCount===2,'FOUNDATION_LEDGER');
- const existing=await client.query(`SELECT filename FROM public.schema_migrations WHERE filename=ANY($1::text[])`,[bundle.files.map(f=>f.ledger)]);
- must(existing.rowCount===0,'CANDIDATE_LEDGER_ALREADY_PRESENT');
- await verifyRole(client,bundle.manifest.role.name);
- const defaults=await client.query(`SELECT 1 FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
-   JOIN pg_roles g ON g.oid=a.grantee WHERE g.rolname=$1`,[bundle.manifest.role.name]);
- must(defaults.rowCount===0,'RUNTIME_DEFAULT_ACL');
+async function verifyLedger(client,expected,label){
+ const rows=(await client.query('SELECT filename FROM public.schema_migrations ORDER BY filename')).rows.map(x=>x.filename).sort();
+ must(equal(rows,[...expected].sort()),label);
 }
-
+async function verifyBaseline(client,bundle){
+ const identity=(await client.query("SELECT current_database() AS name,current_setting('server_version') AS version,current_user AS actor,session_user AS session_actor")).rows[0];
+ // Still isolated-only. Production requires a separately reviewed execution boundary.
+ must(/^assessment_(?:test|acceptance|isolated)_/.test(identity.name)&&/^16\\./.test(identity.version)&&identity.actor==='sales_tools_migration'&&identity.session_actor===identity.actor,'DATABASE_IDENTITY');
+ await verifyLedger(client,bundle.baseline,'BASELINE_LEDGER');
+ await verifyRole(client,ROLE);
+ const defaults=await client.query(`SELECT 1 FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+   JOIN pg_roles g ON g.oid=a.grantee WHERE g.rolname=$1`,[ROLE]);
+ must(defaults.rowCount===0,'RUNTIME_DEFAULT_ACL');
+ const existing=await client.query("SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relname=ANY($1::text[])",[TABLES]);
+ must(existing.rowCount===0,'FORMAL_OBJECT_COLLISION');
+}
 async function verifyPostflight(client,bundle){
- const count=Number((await client.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n);
- must(count===bundle.numbering.post_ledger_count,'POST_LEDGER');
- const rows=await client.query(`SELECT filename FROM public.schema_migrations WHERE filename=ANY($1::text[]) ORDER BY filename`,[bundle.files.map(f=>f.ledger)]);
- must(rows.rowCount===13,'POST_CANDIDATE_LEDGER');
- const acl=await client.query(`SELECT has_table_privilege($1,'public.paid_assessment_workspace_draft_v1','SELECT') AS workspace_read,
-   has_table_privilege($1,'public.paid_assessment_case_assignment_v1','SELECT') AS assignment_read,
-   has_table_privilege($1,'public.paid_assessment_customer_delivery_event_v1','INSERT') AS delivery_insert`,[bundle.manifest.role.name]);
- must(acl.rows[0].workspace_read&&!acl.rows[0].assignment_read&&acl.rows[0].delivery_insert,'RUNTIME_ACL');
- const rls=await client.query(`SELECT count(*)::int AS n FROM pg_class WHERE relnamespace='public'::regnamespace
-   AND relname=ANY($1::text[]) AND relrowsecurity AND relforcerowsecurity`,[[
-    'paid_assessment_workspace_draft_v1','paid_assessment_local_text_source_v1','paid_assessment_local_evidence_revision_v1',
-    'paid_assessment_deliverable_artifact_v1','paid_assessment_customer_candidate_v1','paid_assessment_customer_delivery_event_v1'
-   ]]);
- must(Number(rls.rows[0].n)===6,'FORCE_RLS');
+ await verifyLedger(client,[...bundle.baseline,...LEDGER_NAMES],'POST_LEDGER');
+ await verifyRole(client,ROLE);
+ const tableRows=await client.query(`SELECT c.relname,pg_get_userbyid(c.relowner) owner,c.relrowsecurity,c.relforcerowsecurity,
+   has_table_privilege($1,c.oid,'SELECT') s,has_table_privilege($1,c.oid,'INSERT') i,
+   has_table_privilege($1,c.oid,'UPDATE') u,has_table_privilege($1,c.oid,'DELETE') d,
+   has_table_privilege($1,c.oid,'TRUNCATE') t,has_table_privilege($1,c.oid,'REFERENCES') r,
+   has_table_privilege($1,c.oid,'TRIGGER') g
+   FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
+   AND c.relname=ANY($2::text[])`,[ROLE,TABLES]);
+ must(tableRows.rowCount===TABLES.length,'FORMAL_TABLE_COUNT');
+ for(const row of tableRows.rows){
+  const name=row.relname,read=!NO_ACCESS.has(name),insert=read&&!READ_ONLY.has(name);
+  must(row.owner==='sales_tools_migration','OWNER:'+name);
+  must(row.s===read&&row.i===insert&&!row.u&&!row.d&&!row.t&&!row.r&&!row.g,'RUNTIME_ACL:'+name);
+  if(FORCE_RLS.has(name))must(row.relrowsecurity&&row.relforcerowsecurity,'FORCE_RLS:'+name);
+ }
+ const source=await client.query(`SELECT c.relname,has_table_privilege($1,c.oid,'SELECT') s,
+   has_table_privilege($1,c.oid,'INSERT') i,has_table_privilege($1,c.oid,'UPDATE') u,
+   has_table_privilege($1,c.oid,'DELETE') d,has_table_privilege($1,c.oid,'TRUNCATE') t,
+   has_table_privilege($1,c.oid,'REFERENCES') r,has_table_privilege($1,c.oid,'TRIGGER') g
+   FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname=ANY($2::text[])`,[ROLE,SOURCE_TABLES]);
+ must(source.rowCount===SOURCE_TABLES.length&&source.rows.every(x=>x.s&&!x.i&&!x.u&&!x.d&&!x.t&&!x.r&&!x.g),'SOURCE_ACL');
+ // Effective legacy privileges must not survive via inherited grants.
+ const legacy=await client.query(`SELECT r.rolname,c.relname,has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS any_priv
+   FROM pg_roles r CROSS JOIN pg_class c WHERE r.rolname=ANY($1::text[]) AND c.relnamespace='public'::regnamespace AND c.relname=ANY($2::text[])`,[['sales_tools_app','sales_tools_runtime'],TABLES]);
+ must(legacy.rows.every(x=>!x.any_priv),'LEGACY_FORMAL_ACL');
+ const resolver=await client.query(`SELECT has_function_privilege($1,'public.resolve_local_paid_assessment_case_access(uuid,text,text,text)','EXECUTE') local_exec,
+   has_function_privilege($1,'public.resolve_paid_assessment_case_access(uuid,text,text,text)','EXECUTE') core_exec`,[ROLE]);
+ must(resolver.rows[0].local_exec&&!resolver.rows[0].core_exec,'RESOLVER_ACL');
 }
 
 async function runAtomic(pool,root,approval,hooks={}){
  const bundle=loadBundle(root,approval),client=await pool.connect();let locked=false,inTransaction=false;
  try{
-  await client.query('SELECT pg_advisory_lock($1,$2)',bundle.numbering.advisory_lock);locked=true;
+  const lock=await client.query('SELECT pg_try_advisory_lock($1,$2) AS locked',LOCK);
+  must(lock.rows[0]?.locked===true,'LOCK_BUSY');locked=true;
   await verifyBaseline(client,bundle);
   await client.query('BEGIN');inTransaction=true;
   await client.query("SET LOCAL lock_timeout='10s'");await client.query("SET LOCAL statement_timeout='5min'");
@@ -91,7 +167,7 @@ async function runAtomic(pool,root,approval,hooks={}){
   await client.query('COMMIT');inTransaction=false;
   return {event:'ASSESSMENT_P2B_ATOMIC_APPLIED',ledger_before:40,ledger_after:53,sql_count:13};
  }catch(error){if(inTransaction)await client.query('ROLLBACK');throw error;}
- finally{try{if(locked)await client.query('SELECT pg_advisory_unlock($1,$2)',bundle.numbering.advisory_lock);}finally{client.release();}}
+ finally{try{if(locked)await client.query('SELECT pg_advisory_unlock($1,$2)',LOCK);}finally{client.release();}}
 }
 
 async function main(){
