@@ -84,3 +84,33 @@ Read-only Cloud Run inspection confirmed that production still serves different 
 - Staff `sales-tools`: `sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936`, revision `sales-tools-secumie-staff-a700eab`, 100% traffic.
 
 The Staff production digest has prior scan `projects/msp-zabbix/locations/asia/scans/5a45abca-6dfc-4669-801b-871ac84c77e3` recording Critical 1, High 30 and Unknown 13. Its owner-approved exception deadline was `2026-12-05T00:00:00+09:00`, so it is expired and cannot authorize the new candidate or continued risk acceptance. No matching scan record for the exact current Public production digest was found in the inspected repository evidence. Therefore the clean candidate scans must not be attributed to production: production risk remains separately open until each exact production digest is assessed or replaced through the approved release process. This task made no production change.
+
+## 2026-12-11 superseding Staff Security Gate decision
+
+The Staff GO statement above is superseded and invalid. Readback of all four
+Scan resources proved that Staff Scan `3c03d9d1-1dac-4f5e-832f-a43bf7d81ab9`
+contains 26 occurrences whose `resourceUri` is the Public image
+`secumie-general@sha256:e3b072e0e1c0d2cb6cb125835c6f3e895fafba7822c8fa0724825648ac9d7bc1`.
+It contains no occurrence for the expected Staff image. The saved Staff JSON
+SHA-256 is valid, but it faithfully preserves the wrong Public target.
+
+The valid Staff overlay scan is
+`projects/msp-zabbix/locations/asia/scans/c053add6-2cac-43ab-becd-55889e5b7fe2`
+for `sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b`:
+Critical 0, High 12, Unknown 3. Staff remains Security Gate NO-GO. No
+vulnerability exception applies.
+
+All future SECU:MIE scan evidence must pass
+`scripts/readiness/secumie_scan_identity_gate.py` before severity counts are
+evaluated. The gate requires separate immutable expected and invoked image
+values, Scan ID, completed execution record, completed pagination, known
+package types, and exact equality of every occurrence `resourceUri`. Empty
+results still require the execution record. Mismatched, mixed, missing or
+unverifiable targets are NO-GO regardless of counts. Public and Staff evidence
+must use separate records and must never be substituted for one another.
+
+The negative regression in `test/secumie_scan_identity_gate_test.py` reproduces
+the PR #169 failure mode by presenting 26 Public occurrences as Staff evidence
+and requires rejection before counts can authorize a release. This fail-closed
+identity gate should be reused by the common Security Gate scripts rather than
+creating another scanner environment.

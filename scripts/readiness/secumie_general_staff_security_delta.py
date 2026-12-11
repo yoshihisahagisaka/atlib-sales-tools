@@ -9,14 +9,21 @@ import re
 import sys
 import secumie_general_production_candidate as c
 import secumie_general_staff_production_candidate as staff
+from secumie_scan_identity_gate import IdentityStop, validate_scan_identity
 
 BLOCKERS={"CRITICAL","HIGH","UNKNOWN","SEVERITY_UNSPECIFIED"}
 KNOWN={"CRITICAL","HIGH","MEDIUM","LOW","MINIMAL","UNKNOWN","SEVERITY_UNSPECIFIED"}
 
-def read_scan(scan):
+def read_scan(scan, expected_image, invoked_image):
     c.require(re.fullmatch(r"projects/msp-zabbix/locations/asia/scans/[0-9a-f-]{36}",scan) is not None,"SCAN_ID_STOP")
     rows=c.gj(["artifacts","docker","images","list-vulnerabilities",scan],"SCAN_READ")
     c.require(isinstance(rows,list),"SCAN_FORMAT_STOP")
+    try:
+        validate_scan_identity(expected_image=expected_image, invoked_image=invoked_image,
+                               scan_id=scan, rows=rows, command_completed=True,
+                               all_pages_complete=True)
+    except IdentityStop as e:
+        raise c.Stop("SCAN_IDENTITY_"+str(e)) from None
     return rows
 
 def normalize(rows):
@@ -74,7 +81,7 @@ def main():
     for service in c.SERVICES:
         s=c.read_service(service)
         c.require(c.traffic_is_old(s,service+"-notify-03e48d9"),"PUBLIC_SERVING_REVISION_CHANGED_"+service)
-    new=read_scan(staff.SCAN)
+    new=read_scan(staff.SCAN,staff.IMAGE,staff.IMAGE)
     print("OVERLAY_SCAN="+staff.SCAN,flush=True)
     if args.baseline_scan:
         scan=args.baseline_scan
@@ -82,7 +89,7 @@ def main():
         scan=c.gc(["artifacts","docker","images","scan",staff.OLD_IMAGE,"--remote","--location=asia","--format=value(response.scan)"],"BASELINE_SCAN").strip()
     print("BASELINE_IMAGE="+staff.OLD_IMAGE,flush=True)
     print("BASELINE_SCAN="+scan,flush=True)
-    old=read_scan(scan)
+    old=read_scan(scan,staff.OLD_IMAGE,staff.OLD_IMAGE)
     compare(old,new)
 
 if __name__=="__main__":
