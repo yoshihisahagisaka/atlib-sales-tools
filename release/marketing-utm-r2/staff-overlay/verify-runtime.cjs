@@ -1,0 +1,20 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(process.argv[2]||'/app');
+const read=file=>fs.readFileSync(path.join(root,file),'utf8');
+for(const file of [
+ 'dist/domain/marketingUtmFilter.js','dist/routes/adminBusinessWebConsultationLead.js','dist/routes/adminSecumieGeneral.js',
+ 'dist/runtime/secumieGeneralRuntime.js','dist/server.js','dist/services/businessWebConsultationLeadRepo.js',
+ 'dist/services/marketingInitiativeRepo.js','dist/services/secumieGeneralAdminRepo.js','dist/services/secumieGeneralLeadRepo.js',
+ 'public/admin/business-web-consultation-leads.html','public/admin/marketing-initiatives.html',
+ 'public/admin/secumie-general-leads.html','public/admin/secumie-general-leads.js'
+])assert.ok(fs.statSync(path.join(root,file)).isFile(),file);
+assert.match(read('dist/server.js'),/BUSINESS_KAIZEN_ANONYMOUS_KPI_PUBLIC_READY/);
+assert.match(read('dist/services/marketingInitiativeRepo.js'),/serviceKpi/);
+assert.match(read('dist/services/marketingInitiativeRepo.js'),/SECUMIE_WEB/);
+assert.match(read('dist/services/marketingInitiativeRepo.js'),/INSIGHT/);
+assert.match(read('dist/services/secumieGeneralLeadRepo.js'),/utm_source/);
+assert.match(read('dist/services/secumieGeneralAdminRepo.js'),/lead_kind_utm_idx|utm_source/);
+assert.match(read('public/admin/marketing-initiatives.html'),/SECUMIE_WEB/);
+assert.match(read('public/admin/marketing-initiatives.html'),/SECUMIE_INSIGHT/);
+assert.doesNotMatch(read('dist/server.js'),/common.?kpi|common.?crm/i);
+console.log('MARKETING_UTM_R2_STAFF_OVERLAY_SOURCE=PASS');

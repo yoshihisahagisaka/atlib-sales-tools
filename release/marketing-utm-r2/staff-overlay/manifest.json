@@ -1,0 +1,25 @@
+{
+  "status": "CANDIDATE_NOT_BUILT_SECURITY_GATE_NO_GO",
+  "source_base_head": "1859a0177a04b3d2dab02780a252e4c6737c2bd3",
+  "base_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936",
+  "security_plan": "docs/wsc-staff-commercial-security-gate-plan-20261211.md",
+  "preserves_approved_wsc_from_base": true,
+  "registry_push_authorized": false,
+  "deploy_authorized": false,
+  "traffic_authorized": false,
+  "copied_runtime_files": [
+    "dist/domain/marketingUtmFilter.js",
+    "dist/routes/adminBusinessWebConsultationLead.js",
+    "dist/routes/adminSecumieGeneral.js",
+    "dist/runtime/secumieGeneralRuntime.js",
+    "dist/server.js",
+    "dist/services/businessWebConsultationLeadRepo.js",
+    "dist/services/marketingInitiativeRepo.js",
+    "dist/services/secumieGeneralAdminRepo.js",
+    "dist/services/secumieGeneralLeadRepo.js",
+    "public/admin/business-web-consultation-leads.html",
+    "public/admin/marketing-initiatives.html",
+    "public/admin/secumie-general-leads.html",
+    "public/admin/secumie-general-leads.js"
+  ]
+}
