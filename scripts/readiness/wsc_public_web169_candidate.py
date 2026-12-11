@@ -117,6 +117,10 @@ def make_definition(doc,live,oldrev):
               "EXPORT_RUNTIME_ANNOTATION_DRIFT")
     a=next(x for x in t["spec"]["containers"] if x["name"]=="app")
     a["image"]=IMAGE
+    # Cloud Run readback emits an empty output-only map which the replace
+    # protobuf decoder rejects. Remove only that exact empty normalization.
+    if t["spec"].get("sandboxes")=={}:
+        del t["spec"]["sandboxes"]
     t["metadata"]["name"]=NEW
     d["spec"]["traffic"]=pinned_traffic(live)
     c.require(not any(x["revisionName"]==NEW for x in d["spec"]["traffic"]),"CANDIDATE_TRAFFIC_PRESENT")
@@ -126,20 +130,22 @@ def make_definition(doc,live,oldrev):
     return d
 
 def selftest():
-    old={"containers":[{"name":"app","image":OLD_IMAGE},{"name":"sql-proxy","image":PROXY_MANIFEST}]}
+    old={"containers":[{"name":"app","image":OLD_IMAGE},{"name":"sql-proxy","image":PROXY_MANIFEST}],"sandboxes":{}}
     doc={"metadata":{"name":SERVICE},"spec":{"template":{"metadata":{},"spec":copy.deepcopy(old)}}}
     live={"metadata":{},"spec":copy.deepcopy(doc["spec"]),"status":{"traffic":[{"revisionName":OLD,"percent":100}]}}
     rev={"metadata":{},"spec":copy.deepcopy(old)}
     d=make_definition(doc,live,rev)
     assert d["spec"]["template"]["metadata"]["name"]==NEW
-    compare_spec(old,d["spec"]["template"]["spec"],IMAGE)
+    assert "sandboxes" not in d["spec"]["template"]["spec"]
+    readback=copy.deepcopy(d["spec"]["template"]["spec"]);readback["sandboxes"]={}
+    compare_spec(old,readback,IMAGE)
     assert d["spec"]["traffic"]==[{"revisionName":OLD,"percent":100}]
     assert doc["spec"]["template"]["spec"]==old
     bad=copy.deepcopy(d["spec"]["template"]["spec"]);bad["containers"][1]["image"]=IMAGE
     try: compare_spec(old,bad,IMAGE)
     except c.Stop: pass
     else: raise AssertionError("sidecar drift accepted")
-    normalized=copy.deepcopy(d["spec"]["template"]["spec"])
+    normalized=copy.deepcopy(readback)
     normalized["containers"][1]["image"]=c.PROXY
     compare_spec(old,normalized,IMAGE)
     print("WEB_ONLY_DEFINITION_SELFTEST=PASS",flush=True)
@@ -189,6 +195,8 @@ def main():
     # promotion, no IAM/Secret/DB writes, no actual diagnosis/form submission.
     with tempfile.TemporaryDirectory(prefix="wsc-web169-config-") as tmp:
         file=Path(tmp)/"candidate.yaml";file.write_text(json.dumps(desired,ensure_ascii=False,indent=2))
+        c.gc(c.runargs("services","replace",str(file),"--dry-run"),"WEB_CANDIDATE_DRY_RUN")
+        print("WEB_CANDIDATE_DRY_RUN=PASS",flush=True)
         print("WEB_CANDIDATE_REPLACE_ATTEMPTED",flush=True)
         c.gc(c.runargs("services","replace",str(file)),"WEB_CANDIDATE_CREATE")
     after=c.read_service(SERVICE);check_boundary(after)
