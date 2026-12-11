@@ -20,6 +20,12 @@
     "public/admin/business-web-consultation-leads.html",
     "public/admin/marketing-initiatives.html",
     "public/admin/secumie-general-leads.html",
-    "public/admin/secumie-general-leads.js"
+    "public/admin/secumie-general-leads.js",
+    "dist/config.js",
+    "dist/middleware/diagnosisLogging.js",
+    "dist/routes/adminMarketingInitiative.js",
+    "dist/routes/adminBusinessKaizenAnonymousKpi.js",
+    "dist/routes/businessKaizenAnonymousEvents.js",
+    "dist/services/businessKaizenAnonymousKpiService.js"
   ]
 }
