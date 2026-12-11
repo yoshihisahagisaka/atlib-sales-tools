@@ -111,6 +111,14 @@ must use separate records and must never be substituted for one another.
 
 The negative regression in `test/secumie_scan_identity_gate_test.py` reproduces
 the PR #169 failure mode by presenting 26 Public occurrences as Staff evidence
-and requires rejection before counts can authorize a release. This fail-closed
-identity gate should be reused by the common Security Gate scripts rather than
-creating another scanner environment.
+and requires rejection before counts can authorize a release. The corrected
+gate does not accept operator-authored `commandCompleted` or pagination
+booleans. It runs the unbounded `gcloud ... list-vulnerabilities` command itself
+and derives completion from its exit status and parsed JSON. Existing scans
+with zero occurrences are unverifiable and fail closed; zero may pass only when
+the same process invoked the scan for the exact immutable image, captured the
+completed operation metadata (`done`, operation ID and exact `resourceUri`),
+captured the returned Scan ID, used the default all-package scan without any
+skip list, and then completed the unbounded read. This gate must be
+reused by the common Security Gate scripts rather than creating another
+scanner environment.

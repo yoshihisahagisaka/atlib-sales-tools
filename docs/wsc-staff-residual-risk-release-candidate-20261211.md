@@ -34,6 +34,36 @@ Official tracker checked 2026-12-11. All 15 lack a fixed trixie version in the r
 
 Eight conditional acceptance candidates (acl/attr/perl/cups/xorg/libfontenc) require proof, seven expat/Pango priority items remain unresolved. None accepted yet. Preserve UNKNOWN as scanner status. Do not count technical assessment as approval.
 
+## 2026-12-11 bounded route and dependency review
+
+The complete Staff entry point was reviewed, not only the WSC route. It exposes
+legacy public JSON form routes plus Google Workspace authenticated admin routes;
+there is no multipart upload, XML upload, archive upload, arbitrary font upload,
+or application call to Perl, ACL/xattr utilities, CUPS print utilities, Xvfb or
+Pango markup APIs. Runtime is nonroot. PIRA generates XLSX; it does not import
+customer XLSX. WSC and Design-v2 PDF paths use Playwright Chromium. WSC escapes
+report/customer values before `page.setContent`, aborts HTTP(S) requests in the
+render context, limits rendering concurrency to one, applies 30-second content
+and 60-second PDF timeouts, and closes Chromium in `finally`.
+
+This establishes conditional low reachability for acl/attr, Perl, CUPS, Xorg
+and libfontenc, but it is not a severity rewrite or approval. Expat and Pango
+remain transitive native Chromium/support packages. Static source review cannot
+prove that every Chromium parser/font-layout path avoids the vulnerable native
+code, and authenticated access alone is not a sufficient mitigation for memory
+corruption or resource exhaustion. The five Expat effective-HIGH findings and
+two Pango scanner-UNKNOWN findings therefore remain STOP. Original scanner
+severity and effective severity remain recorded separately; no finding is
+removed or reclassified merely because its apparent route is constrained.
+
+Result: no policy-compliant digest-scoped risk-acceptance candidate can be
+recommended yet. Eight findings have evidence suitable for a future owner
+decision, while seven Expat/Pango findings lack the reachability exclusion or
+additional mitigation required by the common policy. Staff Security NO-GO and
+Production NO-GO remain unchanged. Review again on a compatible trixie fix,
+known exploitation/KEV change, route/runtime/font/XML exposure change, or an
+evidence-backed compensating control; do not reuse the expired exception.
+
 ## Raw CRITICAL and cross-scanner reconciliation
 
 Four source CRITICAL with lower effective severity require explicit documented handling, not severity substitution: [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) libxml2 (LOW effective, Debian trixie vulnerable, malformed XML/DTD path, prior Assessment Trivy Critical; assess XML with expat); [CVE-2023-45924](https://security-tracker.debian.org/tracker/CVE-2023-45924) libglvnd (MINIMAL, Debian negligible/disputed, assess X/GL server trust); [CVE-2005-2541](https://security-tracker.debian.org/tracker/CVE-2005-2541) tar (MINIMAL, Debian intended behavior; assess untrusted archive extraction/permissions); [CVE-2019-1010022](https://security-tracker.debian.org/tracker/CVE-2019-1010022) glibc (MINIMAL, Debian upstream non-security assessment; requires separate stack corruption). Of 51 source HIGH, 12 are effective HIGH, 20 LOW, 18 MINIMAL, 1 MEDIUM. Preserve all 39 lower-effective source HIGH and group by actual dependency/attack path; don't waive by aggregate. Known fix-available npm 7 occurrences (qs 3, protobufjs 2, uuid 1, glob 1) are lower effective severity; compatible lockfile updates first, major transitive upgrades separately assess compatibility; no automatic npm override. Reuse prior #103–105 procedure. Check known exploitation using official provider/KEV and actual exposed routes before risk signoff.
