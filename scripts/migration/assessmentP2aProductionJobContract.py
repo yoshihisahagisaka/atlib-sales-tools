@@ -51,7 +51,7 @@ def plan(version):
 def names():
     return {f"projects/{p}/locations/{REGION}/jobs/{JOB}" for p in (PROJECT,NUMBER)}
 
-def check_task(execution,task,phase,version):
+def check_task(execution,task,phase,version,inherited_task=None):
     numeric_version(version)
     require(execution.get("taskCount")==1 and execution.get("parallelism")==1,"TASK_COUNT_OR_PARALLELISM")
     require(task.get("maxRetries")==0 and task.get("timeout")=="600s","RETRY_TIMEOUT_NOT_PROVEN")
@@ -73,13 +73,22 @@ def check_task(execution,task,phase,version):
     refs={SECRET,f"projects/{PROJECT}/secrets/{SECRET}",f"projects/{NUMBER}/secrets/{SECRET}"}
     ref=secret.get("valueSource",{}).get("secretKeyRef",{})
     require(set(secret)=={"name","valueSource"} and ref.get("secret") in refs and ref.get("version")==version,"SECRET_REF")
-    volumes=task.get("volumes",[])
-    mounts=c.get("volumeMounts",[])
+    # The Cloud Run v2 Execution readback omits inherited Cloud SQL volumes
+    # and mounts when the execution override changes only args/env. Bind the
+    # execution to a separately verified, unchanged Job readback and use only
+    # its volume fields in that actual API form; all execution-specific fields
+    # above must still be present and match on the Execution itself.
+    volume_task=task if task.get("volumes") is not None else inherited_task
+    require(volume_task is not None,"INHERITED_VOLUME_PROOF_REQUIRED")
+    volume_containers=volume_task.get("containers")
+    require(isinstance(volume_containers,list) and len(volume_containers)==1,"INHERITED_CONTAINER_COUNT")
+    volumes=volume_task.get("volumes",[])
+    mounts=volume_containers[0].get("volumeMounts",[])
     require(len(volumes)==len(mounts)==1,"VOLUME_COUNT")
     vol=volumes[0]
     require(vol.get("cloudSqlInstance",{}).get("instances")==[CONNECTION] and mounts[0].get("name")==vol.get("name") and mounts[0].get("mountPath")=="/cloudsql","CLOUDSQL_MOUNT")
 
-def verify(doc,phase,version):
+def verify(doc,phase,version,job_doc=None):
     if phase=="job":
         require(doc.get("name") in names(),"JOB_IDENTITY")
         require(not doc.get("reconciling") and doc.get("generation") and doc.get("observedGeneration")==doc["generation"],"JOB_GENERATION")
@@ -87,8 +96,12 @@ def verify(doc,phase,version):
         e=doc["template"]
         check_task(e,e["template"],phase,version)
     else:
-        require(doc.get("job") in names() and any(re.fullmatch(re.escape(n)+r"/executions/[a-z0-9-]+",doc.get("name","")) for n in names()),"EXECUTION_IDENTITY")
-        check_task(doc,doc["template"],phase,version)
+        # v2 currently returns the short Job id in Execution.job while the
+        # Execution resource name remains fully qualified.
+        require(doc.get("job") in names()|{JOB} and any(re.fullmatch(re.escape(n)+r"/executions/[a-z0-9-]+",doc.get("name","")) for n in names()),"EXECUTION_IDENTITY")
+        require(job_doc is not None,"JOB_READBACK_REQUIRED")
+        verify(job_doc,"job",version)
+        check_task(doc,doc["template"],phase,version,job_doc["template"]["template"])
         require(doc.get("completionTime") and not doc.get("reconciling"),"EXECUTION_NOT_COMPLETE")
         require(any(x.get("type")=="Completed" and x.get("state")=="CONDITION_SUCCEEDED" for x in doc.get("conditions",[])),"EXECUTION_NOT_SUCCEEDED")
         require(doc.get("succeededCount")==1 and all(doc.get(k,0)==0 for k in ("failedCount","cancelledCount","retriedCount","runningCount")),"EXECUTION_TASK_RESULT")
@@ -109,14 +122,19 @@ def selftest():
     verify(j,"job",version)
     for phase in ("preflight","migration","postflight"):
         e={"name":n+"/executions/test","job":n,"completionTime":"2026-12-11T00:00:00Z","conditions":[{"type":"Completed","state":"CONDITION_SUCCEEDED"}],"succeededCount":1,**spec(phase)}
-        verify(e,phase,version)
+        # Exercise the actual v2 form: short Job id and inherited volumes
+        # omitted from the Execution template.
+        e["job"]=JOB
+        del e["template"]["volumes"]
+        del e["template"]["containers"][0]["volumeMounts"]
+        verify(e,phase,version,j)
         for label,change in (
             ("retry",lambda x:x["template"].update(maxRetries=1)),
             ("image",lambda x:x["template"]["containers"][0].update(image="wrong")),
             ("auth",lambda x:next(v for v in x["template"]["containers"][0]["env"] if v["name"]=="P2A_EXECUTION_AUTHORIZED").update(value="wrong")),
             ("execution",lambda x:x.update(retriedCount=1))):
             bad=copy.deepcopy(e);change(bad)
-            try:verify(bad,phase,version)
+            try:verify(bad,phase,version,j)
             except ValueError:pass
             else:raise AssertionError("accepted "+label)
     require("--execute-now" not in plan(version)["commands"]["create"],"UNSAFE_CREATE")
@@ -127,13 +145,18 @@ def main():
     a.add_argument("mode",choices=("selftest","plan","job","preflight","migration","postflight"))
     a.add_argument("--secret-version")
     a.add_argument("--readback",type=Path)
+    a.add_argument("--job-readback",type=Path)
     args=a.parse_args()
     if args.mode=="selftest":selftest();return
     require(args.secret_version is not None,"SECRET_VERSION_REQUIRED")
     if args.mode=="plan":result=plan(args.secret_version)
     else:
         require(args.readback is not None,"READBACK_REQUIRED")
-        result=verify(json.loads(args.readback.read_text()),args.mode,args.secret_version)
+        job_doc=None
+        if args.mode!="job":
+            require(args.job_readback is not None,"JOB_READBACK_REQUIRED")
+            job_doc=json.loads(args.job_readback.read_text())
+        result=verify(json.loads(args.readback.read_text()),args.mode,args.secret_version,job_doc)
     print(json.dumps(result,indent=2,sort_keys=True))
 
 if __name__=="__main__":
