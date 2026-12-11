@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import yaml
 import secumie_general_production_candidate as c
 from secumie_scan_identity_gate import read_existing_scan, validate_scan_identity, IdentityStop
 
@@ -82,6 +81,15 @@ def compare_spec(old,new,image):
     matches=[x for x in expected["containers"] if x.get("name")=="app"]
     c.require(len(matches)==1,"APP_CONTAINER_MISSING")
     matches[0]["image"]=image
+    old_proxy=next((x for x in expected["containers"] if x.get("name")=="sql-proxy"),None)
+    new_proxy=next((x for x in new["containers"] if x.get("name")=="sql-proxy"),None)
+    c.require(old_proxy is not None and new_proxy is not None,"PROXY_CONTAINER_MISSING")
+    # Cloud Run service templates retain the approved OCI index while revision
+    # readback resolves its verified linux/amd64 manifest. Canonical 19.21.1
+    # established this exact index -> manifest pair; no other normalization is accepted.
+    c.require(old_proxy.get("image") in (c.PROXY,PROXY_MANIFEST)
+              and new_proxy.get("image") in (c.PROXY,PROXY_MANIFEST),"PROXY_IDENTITY_DRIFT")
+    old_proxy["image"]=new_proxy["image"]
     c.require(expected==new,"REVISION_SPEC_DELTA_EXCEEDS_IMAGE")
 
 def runtime_annotations(m):
@@ -131,6 +139,9 @@ def selftest():
     try: compare_spec(old,bad,IMAGE)
     except c.Stop: pass
     else: raise AssertionError("sidecar drift accepted")
+    normalized=copy.deepcopy(d["spec"]["template"]["spec"])
+    normalized["containers"][1]["image"]=c.PROXY
+    compare_spec(old,normalized,IMAGE)
     print("WEB_ONLY_DEFINITION_SELFTEST=PASS",flush=True)
 
 def main():
@@ -155,7 +166,15 @@ def main():
               "WEB_OTHER_CANDIDATE_PRESENT")
     oldrev=c.read_revision(OLD);check_ready(oldrev,OLD,OLD_IMAGE)
     iam=c.binding_set(c.policy(SERVICE));others=other_snapshot()
-    doc=yaml.safe_load(c.gc(c.runargs("services","describe",SERVICE)+["--format=export"],"WEB_EXPORT"))
+    # Build the replace document from the exact readback. JSON is valid YAML,
+    # avoids a separate parser dependency, and retains optimistic resourceVersion.
+    doc={"apiVersion":"serving.knative.dev/v1","kind":"Service",
+         "metadata":{"name":SERVICE,"resourceVersion":live["metadata"].get("resourceVersion"),
+                     "annotations":{k:v for k,v in live["metadata"].get("annotations",{}).items()
+                       if k in ("run.googleapis.com/ingress","run.googleapis.com/default-url-disabled",
+                                "run.googleapis.com/invoker-iam-disabled","run.googleapis.com/maxScale")},
+                     "labels":copy.deepcopy(live["metadata"].get("labels",{}))},
+         "spec":copy.deepcopy(live["spec"])}
     desired=make_definition(doc,live,oldrev)
     before={"oldRevision":OLD,"oldImage":OLD_IMAGE,"candidateRevision":NEW,"candidateImage":IMAGE,
             "traffic":traffic(live),"webIamHash":digest(iam),"webSpecHash":digest(live["spec"]),"other":others}
@@ -169,7 +188,7 @@ def main():
     # Sole mutation: exact WEB service revision creation. No tags or traffic
     # promotion, no IAM/Secret/DB writes, no actual diagnosis/form submission.
     with tempfile.TemporaryDirectory(prefix="wsc-web169-config-") as tmp:
-        file=Path(tmp)/"candidate.yaml";file.write_text(yaml.safe_dump(desired,sort_keys=False))
+        file=Path(tmp)/"candidate.yaml";file.write_text(json.dumps(desired,ensure_ascii=False,indent=2))
         print("WEB_CANDIDATE_REPLACE_ATTEMPTED",flush=True)
         c.gc(c.runargs("services","replace",str(file)),"WEB_CANDIDATE_CREATE")
     after=c.read_service(SERVICE);check_boundary(after)

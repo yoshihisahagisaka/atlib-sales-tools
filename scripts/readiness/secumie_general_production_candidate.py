@@ -4,12 +4,16 @@ import argparse
 import copy
 import datetime as dt
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:  # WEB-only JSON runbooks do not require PyYAML.
+    yaml = None
 
 PROJECT = "msp-zabbix"
 REGION = "asia-northeast1"
@@ -37,7 +41,8 @@ def require(ok, label):
 
 def gc(args, label):
     try:
-        p = subprocess.run(["gcloud", *args, "--project="+PROJECT, "--quiet"],
+        binary = "gcloud.cmd" if os.name == "nt" else "gcloud"
+        p = subprocess.run([binary, *args, "--project="+PROJECT, "--quiet"],
                            capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.TimeoutExpired):
         raise Stop(label+"_EXECUTION_FAILED") from None
@@ -188,6 +193,7 @@ def deadline():
     require(dt.datetime.now(dt.timezone.utc)<REVIEW,"SECURITY_REVIEW_DEADLINE_STOP")
 
 def main():
+    require(yaml is not None,"PYYAML_REQUIRED_FOR_LEGACY_CANDIDATE")
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply",action="store_true")
     parser.add_argument("--self-test",action="store_true")
