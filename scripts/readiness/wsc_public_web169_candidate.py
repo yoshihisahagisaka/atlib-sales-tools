@@ -21,6 +21,11 @@ SCAN="projects/msp-zabbix/locations/asia/scans/92a9be9c-80f2-444c-8874-3973ebf3e
 OTHER=("sales-tools","secumie-insight-general-prod")
 PROXY_MANIFEST="gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:d3e789e2d9fab9a3fdcb7c177dec9d42f76ccab97dd488e252290f3f3010a116"
 SECURITY_COUNTS={"LOW":11,"MEDIUM":8,"MINIMAL":7}
+WEB_IAM_HASH="4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+OTHER_BASELINE={
+    "sales-tools":("sales-tools-secumie-staff-a700eab","0109fc4fbf3beb00891d58abcbd1f9db95e7909d87e5a786024c5d2368c3e5dd","4421feab476e5d1902d89ba9e2199e07b5b21c72dcd7c883c4931db95e651519"),
+    "secumie-insight-general-prod":("secumie-insight-general-prod-notify-03e48d9","e1164311861ab09be04df7fae76ddec2071abf3707af49c39f002e4a7d870cb9",WEB_IAM_HASH),
+}
 
 def digest(x):
     return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -78,11 +83,16 @@ def check_ready(rev,name,image):
 
 def compare_spec(old,new,image):
     expected=copy.deepcopy(old)
+    actual=copy.deepcopy(new)
+    # The replace API rejects the output-only empty map and revision readback
+    # may either omit it or return {}. Treat only those two forms as equal.
+    if expected.get("sandboxes")=={}: expected.pop("sandboxes")
+    if actual.get("sandboxes")=={}: actual.pop("sandboxes")
     matches=[x for x in expected["containers"] if x.get("name")=="app"]
     c.require(len(matches)==1,"APP_CONTAINER_MISSING")
     matches[0]["image"]=image
     old_proxy=next((x for x in expected["containers"] if x.get("name")=="sql-proxy"),None)
-    new_proxy=next((x for x in new["containers"] if x.get("name")=="sql-proxy"),None)
+    new_proxy=next((x for x in actual["containers"] if x.get("name")=="sql-proxy"),None)
     c.require(old_proxy is not None and new_proxy is not None,"PROXY_CONTAINER_MISSING")
     # Cloud Run service templates retain the approved OCI index while revision
     # readback resolves its verified linux/amd64 manifest. Canonical 19.21.1
@@ -90,7 +100,7 @@ def compare_spec(old,new,image):
     c.require(old_proxy.get("image") in (c.PROXY,PROXY_MANIFEST)
               and new_proxy.get("image") in (c.PROXY,PROXY_MANIFEST),"PROXY_IDENTITY_DRIFT")
     old_proxy["image"]=new_proxy["image"]
-    c.require(expected==new,"REVISION_SPEC_DELTA_EXCEEDS_IMAGE")
+    c.require(expected==actual,"REVISION_SPEC_DELTA_EXCEEDS_IMAGE")
 
 def runtime_annotations(m):
     # Server-assigned revision metadata is excluded, all runtime-affecting annotations retained.
@@ -153,8 +163,11 @@ def selftest():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply",action="store_true")
+    parser.add_argument("--verify-existing",action="store_true")
     parser.add_argument("--self-test",action="store_true")
     args=parser.parse_args()
+    if args.apply and args.verify_existing:
+        parser.error("--apply and --verify-existing are mutually exclusive")
     selftest()
     if args.self_test: return
     os.umask(0o077)
@@ -168,6 +181,28 @@ def main():
     (evidence/"scan-identity.json").write_text(json.dumps(result,indent=2)+"\n")
     print("PUBLIC_EXISTING_SCAN_IDENTITY_AND_SECURITY=PASS; NO_RESCAN",flush=True)
     live=c.read_service(SERVICE);check_boundary(live)
+    if args.verify_existing:
+        c.require(live["status"].get("latestCreatedRevisionName")==NEW,"WEB_CANDIDATE_NOT_LATEST_CREATED")
+        oldrev=c.read_revision(OLD);check_ready(oldrev,OLD,OLD_IMAGE)
+        rev=c.read_revision(NEW);check_ready(rev,NEW,IMAGE)
+        compare_spec(oldrev["spec"],rev["spec"],IMAGE)
+        c.require(runtime_annotations(oldrev["metadata"])==runtime_annotations(rev["metadata"]),
+                  "CANDIDATE_RUNTIME_ANNOTATION_DRIFT")
+        web_iam=digest(c.binding_set(c.policy(SERVICE)))
+        others=other_snapshot()
+        c.require(web_iam==WEB_IAM_HASH,"WEB_IAM_DRIFT")
+        for name,(revision,spec_hash,iam_hash) in OTHER_BASELINE.items():
+            item=others[name]
+            c.require(item["latestCreated"]==revision and item["latestReady"]==revision
+                      and item["specHash"]==spec_hash and item["iamHash"]==iam_hash,
+                      "OTHER_SERVICE_DRIFT_"+name)
+        (evidence/"after.json").write_text(json.dumps({"candidateRevision":NEW,"candidateImage":IMAGE,
+            "ready":True,"traffic":traffic(live),"webIamHash":web_iam,"other":others,
+            "revisionSpecHash":digest(rev["spec"])},indent=2)+"\n")
+        print("WEB_CANDIDATE_READY="+NEW,flush=True)
+        print("WEB_ZERO_PERCENT_CONFIG_ACCEPTANCE=PASS",flush=True)
+        print("FORMAL_HOSTNAME_TURNSTILE_AND_BUSINESS_E2E=PENDING_SEPARATE_TRAFFIC_APPROVAL",flush=True)
+        return
     c.require(live["status"].get("latestCreatedRevisionName")==OLD and live["status"].get("latestReadyRevisionName")==OLD,
               "WEB_OTHER_CANDIDATE_PRESENT")
     oldrev=c.read_revision(OLD);check_ready(oldrev,OLD,OLD_IMAGE)
@@ -201,8 +236,11 @@ def main():
         c.gc(c.runargs("services","replace",str(file)),"WEB_CANDIDATE_CREATE")
     after=c.read_service(SERVICE);check_boundary(after)
     c.require(traffic(after)==traffic(live),"WEB_TRAFFIC_CHANGED")
-    c.require(after["status"].get("latestCreatedRevisionName")==NEW and after["status"].get("latestReadyRevisionName")==NEW,
-              "WEB_CANDIDATE_NOT_READY")
+    # A healthy zero-traffic revision is reported Ready=True/Retired while the
+    # service latestReady pointer remains on the serving revision. Verify the
+    # candidate revision directly; latestReady==NEW would incorrectly require
+    # it to serve traffic.
+    c.require(after["status"].get("latestCreatedRevisionName")==NEW,"WEB_CANDIDATE_NOT_LATEST_CREATED")
     rev=c.read_revision(NEW);check_ready(rev,NEW,IMAGE)
     compare_spec(oldrev["spec"],rev["spec"],IMAGE)
     c.require(runtime_annotations(oldrev["metadata"])==runtime_annotations(rev["metadata"]),"CANDIDATE_RUNTIME_ANNOTATION_DRIFT")
