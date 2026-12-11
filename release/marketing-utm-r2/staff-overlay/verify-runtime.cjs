@@ -9,6 +9,7 @@ for(const file of [
  'dist/routes/businessKaizenAnonymousEvents.js',
  'dist/services/businessKaizenAnonymousKpiService.js',
  'dist/services/hardenedPdfRenderer.js',
+ 'dist/services/wscHtmlService.js',
  'dist/services/wscSalesService.js',
  'dist/services/freeDiagnosisDesignV2ReportPdf.js',
  'dist/domain/marketingUtmFilter.js','dist/routes/adminBusinessWebConsultationLead.js','dist/routes/adminSecumieGeneral.js',
@@ -30,7 +31,7 @@ assert.doesNotMatch(read('dist/server.js'),/common.?kpi|common.?crm/i);
 const {createRequire}=require('node:module');
 const {execFileSync}=require('node:child_process');
 const load=createRequire(path.join(root,'dist/server.js'));
-for(const file of ["dist/config.js","dist/middleware/diagnosisLogging.js","dist/routes/adminMarketingInitiative.js","dist/routes/adminBusinessKaizenAnonymousKpi.js","dist/routes/businessKaizenAnonymousEvents.js","dist/services/businessKaizenAnonymousKpiService.js","dist/services/hardenedPdfRenderer.js","dist/services/wscSalesService.js","dist/services/freeDiagnosisDesignV2ReportPdf.js","dist/domain/marketingUtmFilter.js","dist/services/marketingInitiativeRepo.js","dist/services/secumieGeneralAdminRepo.js","dist/services/secumieGeneralLeadRepo.js"]) {
+for(const file of ["dist/config.js","dist/middleware/diagnosisLogging.js","dist/routes/adminMarketingInitiative.js","dist/routes/adminBusinessKaizenAnonymousKpi.js","dist/routes/businessKaizenAnonymousEvents.js","dist/services/businessKaizenAnonymousKpiService.js","dist/services/hardenedPdfRenderer.js","dist/services/wscHtmlService.js","dist/services/wscSalesService.js","dist/services/freeDiagnosisDesignV2ReportPdf.js","dist/domain/marketingUtmFilter.js","dist/services/marketingInitiativeRepo.js","dist/services/secumieGeneralAdminRepo.js","dist/services/secumieGeneralLeadRepo.js"]) {
  const target=path.join(root,file);
  execFileSync(process.execPath,['--check',target]);
  load(target);

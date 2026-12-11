@@ -19,6 +19,7 @@ COPY --from=build /src/dist/routes/adminBusinessKaizenAnonymousKpi.js /app/dist/
 COPY --from=build /src/dist/routes/businessKaizenAnonymousEvents.js /app/dist/routes/businessKaizenAnonymousEvents.js
 COPY --from=build /src/dist/services/businessKaizenAnonymousKpiService.js /app/dist/services/businessKaizenAnonymousKpiService.js
 COPY --from=build /src/dist/services/hardenedPdfRenderer.js /app/dist/services/hardenedPdfRenderer.js
+COPY --from=build /src/dist/services/wscHtmlService.js /app/dist/services/wscHtmlService.js
 COPY --from=build /src/dist/services/wscSalesService.js /app/dist/services/wscSalesService.js
 COPY --from=build /src/dist/services/freeDiagnosisDesignV2ReportPdf.js /app/dist/services/freeDiagnosisDesignV2ReportPdf.js
 COPY --from=build /src/dist/domain/marketingUtmFilter.js /app/dist/domain/marketingUtmFilter.js
