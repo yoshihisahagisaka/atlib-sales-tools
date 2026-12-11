@@ -50,9 +50,9 @@ def pae(payload):
     t=TYPE.encode("ascii")
     return b"DSSEv1 "+str(len(t)).encode()+b" "+t+b" "+str(len(payload)).encode()+b" "+payload
 
-def verify_claims(doc,image,build,region):
+def verify_claims(doc,image,build,location):
     m=IMAGE.fullmatch(image)
-    require(m and BUILD.fullmatch(build) and region=="asia-northeast1","EXPECTED_TARGET_INVALID")
+    require(m and BUILD.fullmatch(build) and location=="global","EXPECTED_TARGET_INVALID")
     require(doc.get("_type")=="https://in-toto.io/Statement/v1" and doc.get("predicateType")==PREDICATE,"PREDICATE_MISMATCH")
     subjects=doc.get("subject")
     require(isinstance(subjects,list) and bool(subjects),"SUBJECT_MISSING")
@@ -63,7 +63,7 @@ def verify_claims(doc,image,build,region):
     details=pred["runDetails"]
     require(details["builder"]["id"]==BUILDER,"BUILDER_MISMATCH")
     invocation=details["metadata"]["invocationId"]
-    allowed={f"https://cloudbuild.googleapis.com/v1/projects/{project}/locations/{region}/builds/{build}" for project in ("msp-zabbix","135863453696")}
+    allowed={f"https://cloudbuild.googleapis.com/v1/projects/{project}/locations/{location}/builds/{build}" for project in ("msp-zabbix","135863453696")}
     require(invocation in allowed,"INVOCATION_MISMATCH")
     definition=pred["buildDefinition"]
     require(definition["buildType"]=="https://cloud.google.com/build/gcb-buildtypes/google-worker/v1","BUILD_TYPE_MISMATCH")
@@ -77,10 +77,10 @@ def main():
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument("--image",required=True)
     a.add_argument("--build-id",required=True)
-    a.add_argument("--region",default="asia-northeast1")
+    a.add_argument("--location",default="global")
     a.add_argument("--output",required=True,type=Path)
     args=a.parse_args()
-    require(IMAGE.fullmatch(args.image) and BUILD.fullmatch(args.build_id) and args.region=="asia-northeast1","EXPECTED_TARGET_INVALID")
+    require(IMAGE.fullmatch(args.image) and BUILD.fullmatch(args.build_id) and args.location=="global","EXPECTED_TARGET_INVALID")
     os.umask(0o077)
     args.output.mkdir(parents=False,exist_ok=False)
     raw=command(["gcloud","artifacts","docker","images","describe",args.image,"--project=msp-zabbix","--show-provenance","--format=json","--quiet"],"PROVENANCE_READ_FAILED")
@@ -100,10 +100,15 @@ def main():
     occ,env,payload,statement=candidates[0]
     require(occ.get("resourceUri") in (args.image,"https://"+args.image),"OCCURRENCE_IMAGE_MISMATCH")
     signatures=env["signatures"]
-    require(isinstance(signatures,list) and len(signatures)==1,"SIGNATURE_AMBIGUOUS")
-    sig=signatures[0]
-    key=KEY.fullmatch(sig.get("keyid",""))
-    require(key,"GOOGLE_TRUSTED_KEY_ID_MISMATCH")
+    require(isinstance(signatures,list) and bool(signatures),"SIGNATURE_MISSING")
+    # Current Google V1 envelopes carry the ECDSA google-hosted-worker
+    # signature together with a PQC signature. Verify exactly one signature
+    # from the approved ECDSA trust root; do not reject independent additional
+    # signature schemes or select a caller-supplied key.
+    trusted=[(signature,KEY.fullmatch(signature.get("keyid",""))) for signature in signatures]
+    trusted=[item for item in trusted if item[1]]
+    require(len(trusted)==1,"GOOGLE_TRUSTED_SIGNATURE_MISSING_OR_AMBIGUOUS")
+    sig,key=trusted[0]
     with tempfile.TemporaryDirectory(prefix="p2a-dsse-") as tmp:
         root=Path(tmp)
         pub=root/"google.pub"
@@ -115,7 +120,7 @@ def main():
         key_der=command(["openssl","pkey","-pubin","-in",str(pub),"-outform","DER"],"PUBLIC_KEY_PARSE_FAILED")
         (args.output/"google-public-key.pem").write_bytes(pub.read_bytes())
     # Claims are evaluated only after signature verification.
-    cfg=verify_claims(statement,args.image,args.build_id,args.region)
+    cfg=verify_claims(statement,args.image,args.build_id,args.location)
     (args.output/"verified-payload.json").write_bytes(payload)
     (args.output/"signed-build-config.json").write_text(json.dumps(cfg,indent=2,sort_keys=True)+"\n")
     report={"status":"SIGNATURE_SUBJECT_INVOCATION_PASS_ONLY","image":args.image,"buildId":args.build_id,
@@ -127,6 +132,9 @@ def main():
 
 if __name__=="__main__":
     try: main()
-    except (ValueError,KeyError,TypeError,AttributeError,OSError,subprocess.SubprocessError):
-        print("STOP: P2A_PROVENANCE_SUBGATE_FAILED; preserve private evidence; no cloud mutation or blind retry",file=sys.stderr)
+    except (ValueError,KeyError,TypeError,AttributeError,OSError,subprocess.SubprocessError) as error:
+        # Surface the bounded validation label/type so an operator can correct
+        # an actual format mismatch without blind retries. Never print command
+        # stdout/stderr, credentials, signatures, or provenance payloads.
+        print(f"STOP: P2A_PROVENANCE_SUBGATE_FAILED ({type(error).__name__}: {error}); preserve private evidence; no cloud mutation or blind retry",file=sys.stderr)
         sys.exit(2)
