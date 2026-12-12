@@ -1,6 +1,21 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(process.argv[2]||'/app');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
+// Gate the actual installed source-package version, not a tag or apt candidate.
+function verifyFixedRuntime(){
+ const cp=require('node:child_process');
+ const os=fs.readFileSync('/etc/os-release','utf8');
+ assert.match(os,/^VERSION_ID="?13"?$/m,'Debian 13 required');
+ assert.equal(Number(process.versions.node.split('.')[0]),24,'Node 24 required');
+ const inventory=cp.execFileSync('dpkg-query',['-W','-f=${db:Status-Status}\t${source:Package}\t${source:Version}\n'],{encoding:'utf8'});
+ const versions=[...new Set(inventory.trim().split('\n').map(l=>l.split('\t')).filter(([status,source])=>status==='installed'&&source==='glib2.0').map(x=>x[2]))];
+ assert.ok(versions.length>0,'GLib source package identity missing');
+ for(const v of versions){assert.match(v,/^2\.84\.4-3~deb13u[0-9]+$/,'Unexpected GLib version: '+v);cp.execFileSync('dpkg',['--compare-versions',v,'ge','2.84.4-3~deb13u4']);}
+ console.log('DEBIAN13_GLIB_FIXED_VERSION=PASS '+versions.join(','));
+}
+verifyFixedRuntime();
+if(process.argv.includes('--os-only'))process.exit(0);
+
 for(const file of [
  'dist/config.js',
  'dist/middleware/diagnosisLogging.js',

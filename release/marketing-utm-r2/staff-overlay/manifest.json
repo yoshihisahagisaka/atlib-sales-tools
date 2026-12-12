@@ -1,14 +1,10 @@
 {
-  "status": "CANDIDATE_BUILT_SECURITY_GATE_NO_GO_CRITICAL",
-  "source_base_head": "24d809a10e72ff49eda53202caab23689cd95dd3",
-  "candidate_source_head": "dc7c4a549e8865836a73c363902aa65931c2428c",
-  "base_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936",
-  "candidate_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:2ce1ad30e9342330393930bf1076593826fa21d155f36991385bd18ea1a42288",
-  "cloud_build_id": "4c18c1c5-82ec-494e-af4e-d5c1a4d7ba57",
-  "scan_id": "projects/msp-zabbix/locations/asia/scans/3f33eb2d-0dd1-4d71-a6ce-a0b0d4e328de",
+  "status": "R4_SOURCE_CANDIDATE_NOT_BUILT_SECURITY_NO_GO",
+  "source_base_head": "69e022daf16d89c5932fad080046965e12f3322d",
+  "base_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b",
   "security_plan": "docs/wsc-staff-commercial-security-gate-plan-20261211.md",
   "preserves_approved_wsc_from_base": true,
-  "registry_push_authorized": true,
+  "registry_push_authorized": false,
   "deploy_authorized": false,
   "traffic_authorized": false,
   "copied_runtime_files": [
@@ -35,5 +31,20 @@
     "dist/services/wscHtmlService.js",
     "dist/services/wscSalesService.js",
     "dist/services/freeDiagnosisDesignV2ReportPdf.js"
-  ]
+  ],
+  "previous_r3": {
+    "base_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936",
+    "candidate_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:2ce1ad30e9342330393930bf1076593826fa21d155f36991385bd18ea1a42288",
+    "cloud_build_id": "4c18c1c5-82ec-494e-af4e-d5c1a4d7ba57",
+    "scan_id": "projects/msp-zabbix/locations/asia/scans/3f33eb2d-0dd1-4d71-a6ce-a0b0d4e328de",
+    "status": "CANDIDATE_BUILT_SECURITY_GATE_NO_GO_CRITICAL"
+  },
+  "base_security_evidence": "Existing scan C0/H12/Unknown3; not transferable; NO-GO",
+  "production_preservation_verified": false,
+  "glib_gate": {
+    "distribution": "debian13",
+    "source_package": "glib2.0",
+    "minimum_fixed_version": "2.84.4-3~deb13u4",
+    "cve": "CVE-2026-58016"
+  }
 }

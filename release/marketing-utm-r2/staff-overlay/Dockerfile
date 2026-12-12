@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:a700eab0c0a2859ef7660e0eb1879b4cacb7b61973f3938e524e08e0e33fc936
+ARG BASE_IMAGE=asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b
 FROM node:24-bookworm AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
@@ -7,11 +7,11 @@ COPY tsconfig.json ./
 COPY src/ src/
 RUN npm run build
 
-FROM ${BASE_IMAGE} AS candidate
+FROM asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b AS candidate
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION \
-      com.atlib.overlay.base="${BASE_IMAGE}" \
-      com.atlib.overlay.scope="marketing-utm-r2"
+      com.atlib.overlay.base="asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b" \
+      com.atlib.overlay.scope="marketing-utm-r4-debian13"
 COPY --from=build /src/dist/config.js /app/dist/config.js
 COPY --from=build /src/dist/middleware/diagnosisLogging.js /app/dist/middleware/diagnosisLogging.js
 COPY --from=build /src/dist/routes/adminMarketingInitiative.js /app/dist/routes/adminMarketingInitiative.js
@@ -37,6 +37,8 @@ COPY public/admin/secumie-general-leads.html /app/public/admin/secumie-general-l
 COPY public/admin/secumie-general-leads.js /app/public/admin/secumie-general-leads.js
 COPY release/marketing-utm-r2/staff-overlay/verify-runtime.cjs /tmp/marketing-utm-r2-verify.cjs
 USER root
+# Fail closed before modifying packages; Debian 13 stable fixed GLib only.
+RUN node /tmp/marketing-utm-r2-verify.cjs /app --os-only
 RUN apt-get update \
     && apt-get -s purge xvfb xserver-common > /tmp/xvfb-purge-plan \
     && grep -Eq '^(Remv|Purg) xvfb ' /tmp/xvfb-purge-plan \
