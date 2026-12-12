@@ -88,11 +88,12 @@ async function main(): Promise<void> {
 
   const pool = createPool(config);
   pool.on('error',()=>logger.error({event:'database_pool_error'},'Database connection failed'));
-  const secumiePool = createPool(
+  const piraAdminEnabled = process.env.SECUMIE_PIRA_ADMIN_ENABLED === 'true';
+  const secumiePool = piraAdminEnabled ? createPool(
     { db: await loadSecumieAdminDatabaseConfig() },
     { max: 2, idleTimeoutMillis: 10_000 },
-  );
-  secumiePool.on('error',()=>logger.error({event:'secumie_database_pool_error'},'SECU:MIE database connection failed'));
+  ) : undefined;
+  secumiePool?.on('error',()=>logger.error({event:'secumie_database_pool_error'},'SECU:MIE database connection failed'));
   const mailer = new Mailer(config.smtp);
   const ismsDiagnosticRepo = new IsmsDiagnosticRepo(pool);
   const freeHearingAssessmentRepo = new FreeHearingAssessmentRepo(pool);
@@ -119,7 +120,7 @@ async function main(): Promise<void> {
   const aiAssistService = new AiAssistService(config.aiAssist.anthropicApiKey, marketRateRepo, estimatePreconditionRepo);
   const staffAuthService = new StaffAuthService(config.staffAuth.jwtSecret);
   const wscSalesService = new WscSalesService();
-  const piraAdminRepo = new PiraAdminRepo(secumiePool);
+  const piraAdminRepo = secumiePool ? new PiraAdminRepo(secumiePool) : undefined;
   const generalAdminPool=process.env.SECUMIE_GENERAL_ADMIN_ENABLED==='true'
     ?createPool({db:loadGeneralLeadDatabaseConfig('staff')},{max:1,connectionTimeoutMillis:5000}):undefined;
   generalAdminPool?.on('error',()=>logger.error({event:'secumie_general_admin_pool_error'},'General lead database unavailable'));
@@ -237,7 +238,9 @@ async function main(): Promise<void> {
   app.use('/api/admin/secumie-general/v1', ...adminAuthGate,
     generalAdminPool?createAdminSecumieGeneralRouter(new SecumieGeneralAdminRepo(generalAdminPool)):(_req,res)=>{res.status(503).json({code:'NOT_READY'});});
   app.use('/api/admin/pira/v1', ...adminAuthGate,
-    createAdminPiraRouter(piraAdminRepo, new Set(config.piraAdminEmails)));
+    piraAdminRepo
+      ? createAdminPiraRouter(piraAdminRepo, new Set(config.piraAdminEmails))
+      : (_req,res)=>{res.status(503).json({code:'NOT_READY'});});
   app.use(
     '/api/admin/estimate-preconditions',
     ...adminAuthGate,
@@ -290,7 +293,7 @@ async function main(): Promise<void> {
     stopping = true;
     logger.info({ event: 'server_shutdown', signal }, 'Stopping Sales Tools');
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await Promise.allSettled([pool.end(), secumiePool.end(), ...(generalAdminPool?[generalAdminPool.end()]:[])]);
+    await Promise.allSettled([pool.end(), ...(secumiePool?[secumiePool.end()]:[]), ...(generalAdminPool?[generalAdminPool.end()]:[])]);
   };
   process.once('SIGTERM', () => { void stop('SIGTERM').finally(() => process.exit(0)); });
   process.once('SIGINT', () => { void stop('SIGINT').finally(() => process.exit(0)); });
