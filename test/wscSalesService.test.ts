@@ -24,8 +24,8 @@ test('uses the completed WSC evaluator and renderer through a synthetic safe tra
   assert.deepEqual(result.pdf, Buffer.from('synthetic-pdf'));
   assert.match(rendered, /通信の暗号化ができています/);
   assert.match(rendered, /検証株式会社 御中/);
-  assert.match(rendered, /NOSNIFFは、ブラウザがファイルの種類を勝手に判断して、想定外の方法で扱うことを防ぐための仕組みです。/);
-  assert.match(rendered, /Webサイトに置かれた画像や文章などのファイルが、ブラウザに誤ってプログラムとして扱われることがあります。/);
+  assert.match(rendered, /ブラウザがファイルの種類を独自に推測して扱うことを抑える設定が確認できました。/);
+  assert.match(rendered, /ファイルの誤った取り扱いを抑える設定があります/);
   assert.match(rendered, /<span class="warning-icon" aria-hidden="true">⚠<\/span>追加確認推奨/);
   assert.match(rendered, /診断結果を、これからの対策につなげるために/);
   assert.doesNotMatch(rendered, /原値：|RFC 8446|MDN CSP|data-finding-id/);
@@ -47,4 +47,15 @@ test('reuses the WSC CSV parser for BOM, quoted fields, and invalid rows', async
   assert.equal(result.companies[0]?.headOffice, '');
   assert.equal(result.errors[0]?.row, 3);
   assert.equal(result.errors[0]?.code, 'CSV_REQUIRED_VALUE_MISSING');
+});
+
+test('accepts optional mail domain in the backward-compatible CSV parser', async () => {
+  type CsvModule = { parseCompaniesCsv(source: string): { companies: Array<{ name: string; url: string; mailDomain?: string }>; errors: Array<{ row: number; code: string }> } };
+  const nativeImport = Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<CsvModule>;
+  const csv = await nativeImport(pathToFileURL(path.resolve(process.cwd(), 'src/wsc/vendor/tools/wsc-phase2a/csv.mjs')).href);
+  const current = csv.parseCompaniesCsv('企業名,本店所在地,URL,メールドメイン\n検証株式会社,東京,https://www.example.org/,mail.example.org\n');
+  assert.equal(current.companies[0]?.mailDomain, 'mail.example.org');
+  const legacy = csv.parseCompaniesCsv('企業名,本店所在地,URL\n検証株式会社,東京,https://www.example.org/\n');
+  assert.equal(legacy.companies.length, 1);
+  assert.equal(csv.parseCompaniesCsv('企業名,本店所在地,URL,メールドメイン\n検証株式会社,東京,https://www.example.org/,https://bad.example/\n').errors[0]?.code, 'CSV_MAIL_DOMAIN_INVALID');
 });

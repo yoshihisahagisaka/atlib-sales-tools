@@ -14,6 +14,7 @@ type Verify = (token: string, ip: string, action: string) => Promise<boolean>;
 const startSchema=generalLeadInputSchema.extend({
   turnstileToken:z.string().min(1).max(2048),
   targetUrl:z.string().trim().min(1).max(2000).optional(),
+  mailDomain:z.string().trim().max(253).optional(),
 }).strict();
 const receiptSchema=z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const completeSchema=z.object({leadReceipt:receiptSchema,answers:consultationSchema.shape.answers}).strict();
@@ -73,7 +74,7 @@ export function createSecumieGeneralRuntime(options: {
     const parsed=startSchema.safeParse(req.body);
     if(!parsed.success){res.status(422).json({code:'INVALID_REQUEST'});return;}
     if(!options.leads){res.status(503).json({code:'NOT_READY'});return;}
-    const {turnstileToken,targetUrl,...data}=parsed.data;
+    const {turnstileToken,targetUrl,mailDomain,...data}=parsed.data;
     const ip=req.ip;
     if(!ip){res.status(403).json({code:'CLIENT_IP_UNAVAILABLE'});return;}
     if(!admitOperation(req,res,'start'))return;
@@ -108,7 +109,7 @@ export function createSecumieGeneralRuntime(options: {
       }else if(pending){
         result=pending.result;html=await options.wsc!.renderStored({name:data.companyName,url:result.normalizedUrl,report:result.report});
       }else{
-        const diagnosed=await options.wsc!.diagnose({name:data.companyName,url:target!,executor:'general-web'});
+        const diagnosed=await options.wsc!.diagnose({name:data.companyName,url:target!,executor:'general-web',mailDomain:mailDomain || data.email.split('@')[1]});
         result={normalizedUrl:diagnosed.normalizedUrl,report:diagnosed.report};html=diagnosed.html;
       }
       if(!saved){

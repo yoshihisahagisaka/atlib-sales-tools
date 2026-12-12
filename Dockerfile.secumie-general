@@ -1,4 +1,4 @@
-FROM node:24-trixie-slim AS build
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -8,12 +8,15 @@ RUN npm run build && mkdir -p dist/wsc/vendor/tools && cp -R src/wsc/vendor/tool
 COPY prototypes/secumie-general ./prototypes/secumie-general
 COPY prototypes/pira-union-diagnosis-v2 ./prototypes/pira-union-diagnosis-v2
 RUN chmod -R a+rX /app/dist /app/prototypes
-FROM node:24-trixie-slim AS runtime-deps
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS runtime-deps
 WORKDIR /app
 # Only packages reached by the dedicated runtime. Lockfile resolution is preserved.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
-FROM gcr.io/distroless/nodejs24-debian13@sha256:774b396818c5dbc4d9aba312b84d548045939ca6efdadc840a928f205116fc74 AS runtime
+RUN npm uninstall --ignore-scripts --no-save exceljs \
+    && test ! -e node_modules/exceljs \
+    && test ! -e node_modules/unzipper
+FROM gcr.io/distroless/nodejs24-debian13@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ARG SOURCE_REVISION

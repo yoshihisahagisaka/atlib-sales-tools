@@ -2,6 +2,13 @@
 document.addEventListener('DOMContentLoaded', () => {
  const guide=document.getElementById('secumie-guide'), intake=document.getElementById('general-intake'), form=document.getElementById('general-form'), status=document.getElementById('general-status');
  const web=location.pathname.startsWith('/secumie-web/');
+ if(web){
+  const email=form.querySelector('[name="email"]');
+  const field=document.createElement('div');field.className='field';
+  field.innerHTML='<label for="mailDomain">メール診断対象ドメイン <span class="required-mark" aria-hidden="true">＊</span></label><input id="mailDomain" name="mailDomain" maxlength="253" autocomplete="off" required placeholder="example.jp"><small>メールアドレスから自動入力します。Webサイトと異なる場合も、実際に利用しているメールドメインへ修正できます。</small>';
+  email.closest('.field').after(field);
+  email.addEventListener('input',()=>{const parts=email.value.trim().split('@');if(parts.length===2)field.querySelector('input').value=parts[1].toLowerCase();});
+ }
  const consultation=document.createElement('section');
  consultation.id='consultation-guide'; consultation.className='page'; consultation.hidden=true;
  consultation.innerHTML='<div class="form-card"><button type="button" class="back-to-guide" id="consult-back">← 診断結果に戻る</button><div class="general-brand"><h1>'+ (web?'SECU:MIE WEB':'SECU:MIE Insight') +'</h1><p>無料相談のご案内</p></div><h2 tabindex="-1" id="consult-heading">診断結果を知ることから、具体的な対策へ。</h2><p>診断結果を見て、何から対策すればよいのか、どこまで対応すべきなのか、迷われていませんか？</p><p>atLIBでは、御社の業務やIT環境に合わせて、必要なセキュリティ対策を一緒に考えます。</p><section class="guide-section"><h2>このようなご相談を承ります</h2><div class="guide-grid"><div class="guide-item"><h3>診断結果の見方が分からない</h3><p>診断結果の意味や確認すべきポイントをご説明します。</p></div><div class="guide-item"><h3>何から対策すればよいか分からない</h3><p>御社の状況に合わせて、対策の方向性や優先順位を整理します。</p></div><div class="guide-item"><h3>自社だけでの対応が難しい</h3><p>具体的な対策方法や、必要な支援についてご案内します。</p></div></div></section><section class="guide-section"><h2>ご相談いただける内容</h2><ul>'+ (web?'<li>Webサイトのセキュリティ設定</li><li>メールのなりすまし対策</li><li>診断で確認された設定の改善</li><li>Web・メール環境の見直し</li><li>技術的なセキュリティ支援</li>':'<li>情報セキュリティ対策の進め方</li><li>社内ルール・運用体制の整備</li><li>従業員へのセキュリティ教育</li><li>SCS評価制度への対応</li><li>継続的なセキュリティ管理支援</li>') +'</ul></section><section class="guide-section"><h2>無料相談の流れ</h2><ol class="guide-steps"><li><span class="step-number">01</span><strong>相談のお申し込み</strong></li><li><span class="step-number">02</span><strong>ご希望の日程を選択</strong></li><li><span class="step-number">03</span><strong>オンラインでのご相談</strong></li></ol></section><div class="guide-bottom-action"><p>診断結果や企業情報を再入力する必要はありません。</p><button class="primary-action" id="consult-apply" type="button" disabled>無料相談を申し込む →</button><p id="consult-status" role="status">相談受付の接続準備中です。</p></div></div>';

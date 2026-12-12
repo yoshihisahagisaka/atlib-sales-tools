@@ -18,6 +18,12 @@ export interface WscHtmlServiceOptions {
   resolveTxt?: (...args: unknown[]) => Promise<string[][]>;
 }
 
+export function normalizeWscMailDomain(value: string): string {
+  const domain = value.trim().toLowerCase().replace(/\.$/, '');
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain)) throw new Error('MAIL_DOMAIN_INVALID');
+  return domain;
+}
+
 const vendor = (...parts: string[]): string => path.resolve(__dirname, '../wsc/vendor/tools', ...parts);
 // TypeScript compiles `import()` to require() for this CommonJS application.
 // Keep native dynamic import here because the completed WSC is intentionally
@@ -26,12 +32,13 @@ const nativeImport = Function('specifier', 'return import(specifier)') as (speci
 const load = async <T>(file: string): Promise<T> => nativeImport(pathToFileURL(file).href) as Promise<T>;
 export class WscHtmlService {
   constructor(private readonly options: WscHtmlServiceOptions = {}) {}
-  async diagnose({ name, url, executor }: { name: string; url: string; executor: string }): Promise<{html:string;report:unknown;normalizedUrl:string}> {
+  async diagnose({ name, url, executor, mailDomain }: { name: string; url: string; executor: string; mailDomain?: string }): Promise<{html:string;report:unknown;normalizedUrl:string}> {
     const engine = await load<WscModule>(vendor('wsc-vs1', 'engine.mjs'));
     const probeModule = await load<ProbeModule>(vendor('wsc-phase2c', 'restricted-network-probe.mjs'));
     const normalizedUrl = engine.normalizeDiagnosisUrl(url);
     if (!normalizedUrl.startsWith('https://')) throw new Error('WSC_URL_HTTPS_REQUIRED');
     const host = new URL(normalizedUrl).hostname;
+    const diagnosisMailDomain = mailDomain === undefined || mailDomain.trim() === '' ? host : normalizeWscMailDomain(mailDomain);
     const approvalId = `staff-start-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     // The capability is private to this authenticated request and consumed by
     // the unchanged Phase 2C probe before its first DNS lookup. It is never
@@ -50,7 +57,7 @@ export class WscHtmlService {
       ...(this.options.lookup ? { lookup: this.options.lookup } : {}),
       ...(this.options.resolveTxt ? { resolveTxt: this.options.resolveTxt } : {}),
     });
-    const acquisition = await approvedProbe({ url: normalizedUrl, mailDomain: host, approvalId, executor });
+    const acquisition = await approvedProbe({ url: normalizedUrl, mailDomain: diagnosisMailDomain, approvalId, executor });
     const report = engine.evaluate(acquisition.diagnosis, {
       rulesPath: vendor('wsc-vs1', 'rules.json'),
       explanationsPath: vendor('wsc-vs1', 'explanations.json'),

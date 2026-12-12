@@ -14,6 +14,7 @@ assert.deepEqual(ids(json('synthetic-gaps.json')), ['TLS_INVALID','HSTS_DISABLED
 const unavailable = evaluate(json('synthetic-unavailable.json'), opts);
 assert.equal(unavailable.findings.length, 0, 'failure never becomes a user finding');
 assert.ok(unavailable.internalOnly.length >= 4, 'failure retained internally');
+assert.equal(evaluate(json('synthetic-protected.json'), opts).mailDomain, json('synthetic-protected.json').mailDomain, 'evaluated report retains the diagnosed mail domain');
 const company = {name:'<企業 & 会社>', headOffice:'A & B', url:'https://example-gaps.test/?x=<tag>'};
 const first = render(evaluate(json('synthetic-gaps.json'), opts), company);
 const second = render(evaluate(json('synthetic-gaps.json'), opts), company);
@@ -31,7 +32,8 @@ assert.match(first, /window\.print\(\)/, 'browser print control is included');
 assert.match(first, /\.report-section:not\(\.cover\)\{break-before:page/, 'print section starts');
 assert.match(first, /grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)!important/, 'print overview two columns');
 assert.match(first, /\.finding\{break-inside:avoid/, 'print card protection');
-assert.match(first, /PUBLIC WEBSITE &amp; EMAIL SECURITY REVIEW/, 'v7 cover is included');
+assert.doesNotMatch(first, /PUBLIC WEBSITE &amp; EMAIL SECURITY REVIEW/, 'decorative English cover heading is removed');
+assert.match(first, /alt="SECU:MIE WEB"/, 'approved SECU:MIE WEB logo is included');
 for (const approved of ['通信の暗号化ができています','暗号化通信を継続する設定があります','ファイルの誤った取り扱いを抑える設定があります','プログラムの読み込み制限について確認をおすすめします','他サイトへの画面表示の制限について確認をおすすめします','メールの送信元を示す設定があります','偽メールの隔離・拒否を求める設定にはなっていません']) assert.ok(render(evaluate(json('atlib-security-check-v2.json'), opts), json('atlib-company.json')).includes(approved), `approved atLIB FV: ${approved}`);
 const protectedCompany = {name:'別企業', headOffice:'大阪府大阪市', url:'https://example-protected.test/'};
 const protectedHtml = render(evaluate(json('synthetic-protected.json'), opts), protectedCompany);

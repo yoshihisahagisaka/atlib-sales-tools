@@ -188,6 +188,26 @@ label {
   margin-bottom: 1rem;
 }
 
+.wsc-admin-page .form-row input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  line-height: 1.4;
+}
+
+.wsc-admin-page .form-row small {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
 .radio-group {
   display: flex;
   gap: 1.25rem;
