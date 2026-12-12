@@ -2,6 +2,7 @@
 const a=require('node:assert/strict');
 const {createRequire}=require('node:module');
 const fs=require('node:fs');
+const path=require('node:path');
 const app=createRequire('/app/dist/server.js');
 const lock=JSON.parse(fs.readFileSync('/tmp/utm-unzipper-lock.json','utf8'));
 (async()=>{
@@ -14,10 +15,10 @@ const lock=JSON.parse(fs.readFileSync('/tmp/utm-unzipper-lock.json','utf8'));
  a.deepEqual(unzip.dependencies,lock.packages['node_modules/unzipper'].dependencies);
  const ur=createRequire(unzipPath);
  for(const dep of Object.keys(unzip.dependencies)){
-   const actual=ur.resolve(dep+'/package.json');
+   const modulePath=ur.resolve(dep),root=modulePath.slice(0,modulePath.indexOf('/node_modules/'+dep)+('/node_modules/'+dep).length),actual=path.join(root,'package.json');
+   a.ok(modulePath.startsWith('/app/node_modules/'));a.ok(fs.existsSync(actual));
    const rel=actual.slice('/app/'.length).replace(/\/package\.json$/,'');
-   a.ok(actual.startsWith('/app/node_modules/'));
-   a.equal(ur(dep+'/package.json').version,lock.packages[rel]?.version,dep);
+   a.equal(JSON.parse(fs.readFileSync(actual,'utf8')).version,lock.packages[rel]?.version,dep);
  }
  const w=new excel.Workbook();w.addWorksheet('確認').addRow(['日本語',123]);
  const bytes=await w.xlsx.writeBuffer();const r=new excel.Workbook();await r.xlsx.load(bytes);
