@@ -35,6 +35,17 @@ test('minimal release pins Sales Tools 039 alone and excludes anonymous KPI 040'
  assert.equal(bytes.length,entry.byte_count);assert.equal(sha(bytes),entry.sha256);assert.equal(blob(bytes),entry.git_blob_id);
 });
 
+test('minimal production candidates stay immutable and deployment remains unauthorized',()=>{
+ const candidates=JSON.parse(read('release/marketing-utm-minimal-production-candidates.json').toString('utf8'));
+ assert.match(candidates.staff.image,/@sha256:[a-f0-9]{64}$/);
+ assert.equal(candidates.staff.gate,'NO_GO_FIX_AVAILABLE_HIGH');
+ assert.match(candidates.secumie_public_web_insight.image,/@sha256:[a-f0-9]{64}$/);
+ assert.equal(candidates.secumie_public_web_insight.gate,'SECURITY_SCAN_PASS');
+ assert.deepEqual(candidates.migrations.included,['039_marketing_initiative_service_keys.sql','007_general_lead_utm_prod.sql']);
+ assert.deepEqual(candidates.migrations.excluded,['040_business_kaizen_anonymous_kpi_daily.sql']);
+ assert.equal(candidates.deploy_authorized,false);assert.equal(candidates.traffic_authorized,false);assert.equal(candidates.merge_authorized,false);
+});
+
 test('R2 cross-repository and Staff candidates stay pinned and default-off',()=>{
  const corporate=JSON.parse(read('release/marketing-utm-r2/corporate-pr80-candidate.json').toString('utf8'));
  assert.equal(corporate.head,'431e05e3dd31f47ded5a7a04db93048cc9b76fb6');
