@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AddressInfo } from 'node:net';
+import { createServer as createNetServer } from 'node:net';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
@@ -137,4 +141,68 @@ test('SECU:MIE administration credentials are independent and fail closed', asyn
     await assert.rejects(loadSecumieAdminDatabaseConfig(), /SECUMIE_DB_ADMIN_PASSWORD/);
     assert.equal((await loadDatabaseConfig()).name, 'business');
   } finally { for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name]; Object.assign(process.env,before); }
+});
+
+test('PIRA administration is explicit opt-in and remains behind staff authentication', async () => {
+  const server = await readFile(path.resolve(__dirname, '../src/server.ts'), 'utf8');
+  assert.match(server, /process\.env\.SECUMIE_PIRA_ADMIN_ENABLED === 'true'/);
+  assert.match(server, /const secumiePool = piraAdminEnabled \? createPool\([\s\S]*?await loadSecumieAdminDatabaseConfig\(\)[\s\S]*?\) : undefined;/);
+  assert.match(server, /const piraAdminRepo = secumiePool \? new PiraAdminRepo\(secumiePool\) : undefined;/);
+  assert.match(server, /app\.use\('\/api\/admin\/pira\/v1', \.\.\.adminAuthGate,[\s\S]*?piraAdminRepo[\s\S]*?status\(503\)\.json\(\{code:'NOT_READY'\}\)/);
+  assert.match(server, /\.\.\.\(secumiePool\?\[secumiePool\.end\(\)\]:\[\]\)/);
+});
+
+test('Staff starts without PIRA DB when disabled; PIRA API keeps auth and returns NOT_READY', async () => {
+  const root = path.resolve(__dirname, '..');
+  const probe = createNetServer();
+  await new Promise<void>((resolve, reject) => probe.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise<void>((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
+
+  const jwtSecret = 'synthetic-pira-boundary-signing-key-123456789';
+  const child = spawn(process.execPath, ['-r', 'ts-node/register', 'src/server.ts'], {
+    cwd: root,
+    env: {
+      ...process.env,
+      NODE_ENV: 'test', PORT: String(port), GCP_PROJECT_ID: 'synthetic',
+      DB_NAME: 'synthetic', DB_USER: 'synthetic', DB_PASSWORD: 'synthetic', DB_HOST: '127.0.0.1', DB_PORT: '1',
+      SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_USER: 'synthetic', SMTP_PASSWORD: 'synthetic', SMTP_FROM: 'synthetic@example.invalid',
+      GOOGLE_OAUTH_CLIENT_ID: 'synthetic', GOOGLE_OAUTH_CLIENT_SECRET: 'synthetic', STAFF_JWT_SECRET: jwtSecret,
+      DIAGNOSTIC_NOTIFY_EMAIL: 'synthetic@example.invalid', PORTAL_BASE_URL: 'http://127.0.0.1',
+      SECUMIE_PIRA_ADMIN_ENABLED: 'false', SECUMIE_GENERAL_ADMIN_ENABLED: 'false',
+      SECUMIE_DB_NAME: '', SECUMIE_DB_ADMIN_USER: '', SECUMIE_DB_ADMIN_PASSWORD: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk.toString(); });
+  child.stderr.on('data', chunk => { output += chunk.toString(); });
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      if (child.exitCode !== null) throw new Error(`Staff exited before readiness: ${output}`);
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/api/admin/pira/v1/initiatives`);
+        if (response.status === 401) { ready = true; break; }
+      } catch { /* startup in progress */ }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    assert.equal(ready, true, `Staff did not become ready: ${output}`);
+
+    const unauthenticated = await fetch(`http://127.0.0.1:${port}/api/admin/pira/v1/initiatives`);
+    assert.equal(unauthenticated.status, 401);
+    const token = jwt.sign({ email: 'synthetic@atlib.jp', purpose: 'staff_session' }, jwtSecret, { expiresIn: '5m' });
+    const authenticated = await fetch(`http://127.0.0.1:${port}/api/admin/pira/v1/initiatives`, {
+      headers: { cookie: `staff_session=${token}` },
+    });
+    assert.equal(authenticated.status, 503);
+    assert.deepEqual(await authenticated.json(), { code: 'NOT_READY' });
+  } finally {
+    child.kill('SIGTERM');
+    await Promise.race([
+      new Promise(resolve => child.once('exit', resolve)),
+      new Promise(resolve => setTimeout(resolve, 5_000)),
+    ]);
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
 });
