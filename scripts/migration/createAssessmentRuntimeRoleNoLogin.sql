@@ -26,7 +26,23 @@ CREATE ROLE sales_tools_assessment_runtime
  WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
  NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 1 PASSWORD NULL;
 DO $guard$
-DECLARE target_oid oid;
+DECLARE
+ target_oid oid;
+ approved_pgcrypto_signatures constant text[] := ARRAY[
+  'public.armor(bytea)','public.armor(bytea,text[],text[])','public.crypt(text,text)','public.dearmor(text)',
+  'public.decrypt(bytea,bytea,text)','public.decrypt_iv(bytea,bytea,bytea,text)','public.digest(bytea,text)','public.digest(text,text)',
+  'public.encrypt(bytea,bytea,text)','public.encrypt_iv(bytea,bytea,bytea,text)','public.gen_random_bytes(integer)','public.gen_random_uuid()',
+  'public.gen_salt(text)','public.gen_salt(text,integer)','public.hmac(bytea,bytea,text)','public.hmac(text,text,text)',
+  'public.pgp_armor_headers(text)','public.pgp_key_id(bytea)',
+  'public.pgp_pub_decrypt(bytea,bytea)','public.pgp_pub_decrypt(bytea,bytea,text)','public.pgp_pub_decrypt(bytea,bytea,text,text)',
+  'public.pgp_pub_decrypt_bytea(bytea,bytea)','public.pgp_pub_decrypt_bytea(bytea,bytea,text)','public.pgp_pub_decrypt_bytea(bytea,bytea,text,text)',
+  'public.pgp_pub_encrypt(text,bytea)','public.pgp_pub_encrypt(text,bytea,text)',
+  'public.pgp_pub_encrypt_bytea(bytea,bytea)','public.pgp_pub_encrypt_bytea(bytea,bytea,text)',
+  'public.pgp_sym_decrypt(bytea,text)','public.pgp_sym_decrypt(bytea,text,text)',
+  'public.pgp_sym_decrypt_bytea(bytea,text)','public.pgp_sym_decrypt_bytea(bytea,text,text)',
+  'public.pgp_sym_encrypt(text,text)','public.pgp_sym_encrypt(text,text,text)',
+  'public.pgp_sym_encrypt_bytea(bytea,text)','public.pgp_sym_encrypt_bytea(bytea,text,text)'
+ ];
 BEGIN
  SELECT oid INTO STRICT target_oid FROM pg_roles WHERE rolname='sales_tools_assessment_runtime'
  AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
@@ -55,12 +71,32 @@ BEGIN
  THEN RAISE EXCEPTION 'P2B_PREMIGRATION_TABLE_ACCESS'; END IF;
  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
-   AND n.nspname NOT LIKE 'pg_temp%' AND c.relkind='S'
-   AND has_sequence_privilege(target_oid,c.oid,'USAGE,SELECT,UPDATE'))
+   AND n.nspname NOT LIKE 'pg_temp%'
+   AND CASE WHEN c.relkind='S' THEN has_sequence_privilege(target_oid,c.oid,'USAGE,SELECT,UPDATE') ELSE false END)
  THEN RAISE EXCEPTION 'P2B_PREMIGRATION_SEQUENCE_ACCESS'; END IF;
- IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+ IF (SELECT count(*) FROM pg_proc p
+     JOIN pg_namespace n ON n.oid=p.pronamespace
+     JOIN pg_depend d ON d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e'
+     JOIN pg_extension e ON e.oid=d.refobjid AND e.extname='pgcrypto'
+     JOIN pg_roles owner_role ON owner_role.oid=p.proowner
+     JOIN pg_language l ON l.oid=p.prolang
+     WHERE (CASE WHEN strpos(p.oid::regprocedure::text,'.')>0 THEN p.oid::regprocedure::text
+                 ELSE n.nspname||'.'||p.oid::regprocedure::text END)=ANY(approved_pgcrypto_signatures)
+       AND e.extversion='1.3' AND owner_role.rolname='sales_tools_app' AND p.prokind='f' AND l.lanname='c'
+       AND NOT p.prosecdef AND p.proconfig IS NULL AND p.probin='$libdir/pgcrypto' AND p.proacl IS NULL) <> 36
+ THEN RAISE EXCEPTION 'P2B_PGCRYPTO_ALLOWLIST_MISMATCH'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_proc p
+   JOIN pg_namespace n ON n.oid=p.pronamespace
+   LEFT JOIN pg_depend d ON d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e'
+   LEFT JOIN pg_extension e ON e.oid=d.refobjid
+   LEFT JOIN pg_roles owner_role ON owner_role.oid=p.proowner
+   LEFT JOIN pg_language l ON l.oid=p.prolang
    WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
-   AND n.nspname NOT LIKE 'pg_temp%' AND has_function_privilege(target_oid,p.oid,'EXECUTE'))
+   AND n.nspname NOT LIKE 'pg_temp%' AND has_function_privilege(target_oid,p.oid,'EXECUTE')
+   AND NOT ((CASE WHEN strpos(p.oid::regprocedure::text,'.')>0 THEN p.oid::regprocedure::text
+                  ELSE n.nspname||'.'||p.oid::regprocedure::text END)=ANY(approved_pgcrypto_signatures)
+     AND e.extname='pgcrypto' AND e.extversion='1.3' AND owner_role.rolname='sales_tools_app' AND p.prokind='f'
+     AND l.lanname='c' AND NOT p.prosecdef AND p.proconfig IS NULL AND p.probin='$libdir/pgcrypto' AND p.proacl IS NULL))
  THEN RAISE EXCEPTION 'P2B_PREMIGRATION_FUNCTION_ACCESS'; END IF;
 END
 $guard$;
