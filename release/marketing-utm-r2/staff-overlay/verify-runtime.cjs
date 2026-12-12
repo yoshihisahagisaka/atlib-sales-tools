@@ -33,10 +33,10 @@ for(const file of [
  'public/admin/business-web-consultation-leads.html','public/admin/marketing-initiatives.html',
  'public/admin/secumie-general-leads.html','public/admin/secumie-general-leads.js'
 ])assert.ok(fs.statSync(path.join(root,file)).isFile(),file);
-assert.match(read('dist/server.js'),/BUSINESS_KAIZEN_ANONYMOUS_KPI_PUBLIC_READY/);
-assert.match(read('dist/services/marketingInitiativeRepo.js'),/serviceKpi/);
-assert.match(read('dist/services/marketingInitiativeRepo.js'),/SECUMIE_WEB/);
-assert.match(read('dist/services/marketingInitiativeRepo.js'),/INSIGHT/);
+assert.doesNotMatch(read('dist/server.js'),/business-kaizen\/anonymous-events|business-kaizen\/anonymous-kpis/);
+assert.doesNotMatch(read('dist/services/marketingInitiativeRepo.js'),/serviceKpi|initiativeKpis/);
+assert.match(read('dist/services/businessWebConsultationLeadRepo.js'),/count\(\*\) OVER\(\)/);
+assert.match(read('dist/routes/adminBusinessWebConsultationLead.js'),/matched_total/);
 assert.match(read('dist/services/secumieGeneralLeadRepo.js'),/utm_source/);
 assert.match(read('dist/services/secumieGeneralAdminRepo.js'),/lead_kind_utm_idx|utm_source/);
 assert.match(read('public/admin/marketing-initiatives.html'),/SECUMIE_WEB/);

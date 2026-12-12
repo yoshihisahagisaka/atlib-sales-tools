@@ -1,0 +1,40 @@
+{
+  "status": "APPROVED_FOR_ARTIFACT_GENERATION",
+  "environment": "production",
+  "database": "sales_tools",
+  "application_rc_sha": "ee15ceb14cafddd11c041634c4d994d1aa102ecc",
+  "release_decision": {
+    "date": "2026-12-12",
+    "scope": "Create and inspect the dedicated minimal Sales Tools 039-only artifact. Migration 040 is excluded.",
+    "migration_execution_authorized": false
+  },
+  "artifact_generation": {
+    "permitted": true,
+    "scope": "Artifact inspection only; no Production Job execution, migration, deploy, traffic change, or merge."
+  },
+  "runner": {
+    "implementation": "src/db/migrate.ts",
+    "contract": "one connection; advisory lock; BEGIN; SQL; ledger INSERT; COMMIT per file",
+    "new_runner_allowed": false
+  },
+  "baseline": {
+    "required_applied_once": [
+      "034_marketing_initiative_v1.sql",
+      "035_it_management_test_case_designation.sql",
+      "036_test_case_designation_audit_runtime_acl.sql",
+      "037_design_v2_paid_assessment_source_handoff.sql",
+      "038_paid_assessment_preparation_selection.sql"
+    ],
+    "required_unapplied": ["039_marketing_initiative_service_keys.sql"],
+    "reject_migration_number_greater_than": 38
+  },
+  "excluded_from_this_release": ["040_business_kaizen_anonymous_kpi_daily.sql"],
+  "migrations": [{
+    "order": 1,
+    "filename": "039_marketing_initiative_service_keys.sql",
+    "source_path": "release/marketing-utm-r2/migrations/sales_tools/039_marketing_initiative_service_keys.sql",
+    "git_blob_id": "5b509bb956f89adbd5e694766c6ae6ad8702d521",
+    "byte_count": 347,
+    "sha256": "b55abf891a6417aede1ea909ccd5af94f0c776b8eabd5f417c08a2624f6fb7b2"
+  }]
+}

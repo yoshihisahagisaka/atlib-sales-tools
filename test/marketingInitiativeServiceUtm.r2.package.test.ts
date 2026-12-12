@@ -24,6 +24,17 @@ test('R2 DB-specific allowlists pin exact reviewed SQL without authorizing execu
  }
 });
 
+test('minimal release pins Sales Tools 039 alone and excludes anonymous KPI 040',()=>{
+ const manifest=JSON.parse(read('migration-allowlists/production-marketing-utm-minimal-sales-tools-039.json').toString('utf8'));
+ assert.equal(manifest.application_rc_sha,'ee15ceb14cafddd11c041634c4d994d1aa102ecc');
+ assert.equal(manifest.release_decision.migration_execution_authorized,false);
+ assert.equal(manifest.runner.new_runner_allowed,false);
+ assert.deepEqual(manifest.migrations.map((x:any)=>x.filename),['039_marketing_initiative_service_keys.sql']);
+ assert.deepEqual(manifest.excluded_from_this_release,['040_business_kaizen_anonymous_kpi_daily.sql']);
+ const entry=manifest.migrations[0],bytes=read(entry.source_path);
+ assert.equal(bytes.length,entry.byte_count);assert.equal(sha(bytes),entry.sha256);assert.equal(blob(bytes),entry.git_blob_id);
+});
+
 test('R2 cross-repository and Staff candidates stay pinned and default-off',()=>{
  const corporate=JSON.parse(read('release/marketing-utm-r2/corporate-pr80-candidate.json').toString('utf8'));
  assert.equal(corporate.head,'431e05e3dd31f47ded5a7a04db93048cc9b76fb6');
