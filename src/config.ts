@@ -39,8 +39,18 @@ export interface Config {
   publicIntakeEnabled: boolean;
   /** Fail-closed allowlist for test-case designation. Deletion is never a runtime capability. */
   testCaseAdminEmails: string[];
+  businessKaizenAnonymousKpi: {enabled:boolean;secret:string;environment:'PRODUCTION'|'TEST';allowedOrigins:string[];allowedHostnames:string[]};
   /** PIRA administrators may export and maintain initiatives; other authenticated staff are viewers. */
   piraAdminEmails: string[];
+}
+
+export function resolveBusinessKaizenAnonymousKpiConfig(env:NodeJS.ProcessEnv):Config['businessKaizenAnonymousKpi']{
+ const list=(value:string|undefined)=>[...new Set((value??'').split(',').map(x=>x.trim()).filter(Boolean))];
+ const secret=env.BUSINESS_KAIZEN_ANONYMOUS_KPI_TURNSTILE_SECRET??'';
+ const allowedOrigins=list(env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ALLOWED_ORIGINS).filter(x=>{try{const u=new URL(x);return u.protocol==='https:'&&u.origin===x&&!u.username&&!u.password;}catch{return false;}});
+ const allowedHostnames=list(env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ALLOWED_HOSTNAMES).map(x=>x.toLowerCase()).filter(x=>/^[a-z0-9.-]+$/.test(x)&&!x.startsWith('.')&&!x.endsWith('.'));
+ const raw=env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ENVIRONMENT,environment=raw==='PRODUCTION'?'PRODUCTION' as const:'TEST' as const;
+ return {enabled:env.BUSINESS_KAIZEN_ANONYMOUS_KPI_ENABLED==='true'&&(raw==='PRODUCTION'||raw==='TEST')&&Boolean(secret&&allowedOrigins.length&&allowedHostnames.length),secret,environment,allowedOrigins,allowedHostnames};
 }
 
 /**
@@ -118,6 +128,7 @@ export async function loadConfig(): Promise<Config> {
     return value;
   };
 
+  const anonymousKpi=resolveBusinessKaizenAnonymousKpiConfig(process.env);
   const portalBaseUrl = required('PORTAL_BASE_URL', process.env.PORTAL_BASE_URL);
   for(const [name,value] of Object.entries({SMTP_PASSWORD:smtpPassword,GOOGLE_OAUTH_CLIENT_SECRET:googleOauthClientSecret,STAFF_JWT_SECRET:staffJwtSecret}))required(name,value.trim());
   if(process.env.NODE_ENV==='production'){
@@ -153,6 +164,7 @@ export async function loadConfig(): Promise<Config> {
     publicIntakeEnabled: process.env.DIAGNOSIS_PUBLIC_INTAKE_ENABLED === 'true',
     testCaseAdminEmails: [...new Set((process.env.TEST_CASE_ADMIN_EMAILS ?? '').split(',')
       .map(value => value.trim().toLowerCase()).filter(Boolean))],
+    businessKaizenAnonymousKpi:anonymousKpi,
     piraAdminEmails: [...new Set((process.env.PIRA_ADMIN_EMAILS ?? '').split(',')
       .map(value => value.trim().toLowerCase()).filter(Boolean))],
   };

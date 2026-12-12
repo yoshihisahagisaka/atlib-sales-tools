@@ -1,0 +1,33 @@
+{
+  "status": "APPROVED_FOR_ARTIFACT_GENERATION",
+  "environment": "staging",
+  "database": "secumie_general_staging",
+  "application_rc_sha": "1859a0177a04b3d2dab02780a252e4c6737c2bd3",
+  "release_decision": {
+    "date": "2026-12-12",
+    "scope": "Create and inspect the dedicated SECU:MIE General staging 007 artifact and run isolated gates only.",
+    "migration_execution_authorized": false
+  },
+  "artifact_generation": {"permitted": true, "scope": "Artifact inspection only; no hosted Staging or Production mutation."},
+  "runner": {"implementation": "src/db/migrate.ts", "new_runner_allowed": false},
+  "baseline": {
+    "required_applied_once": [
+      "001_general_lead_staging.sql",
+      "002_general_consultation_staging.sql",
+      "003_insight_result_history_staging.sql",
+      "004_company_group_staging.sql",
+      "005_general_role_acl_staging.sql",
+      "006_insight_revision_limit_staging.sql"
+    ],
+    "required_unapplied": ["007_general_lead_utm_staging.sql"],
+    "reject_migration_number_greater_than": 6
+  },
+  "migrations": [{
+    "order": 1,
+    "filename": "007_general_lead_utm_staging.sql",
+    "source_path": "release/marketing-utm-r2/migrations/secumie_general_staging/007_general_lead_utm_staging.sql",
+    "git_blob_id": "4c5e1ebfa04460433936c45e4ebfe67df9cbbb2b",
+    "byte_count": 1010,
+    "sha256": "dec872eaa72d038d1e5c5cb7fda447b5d4587d5981c329fdff5397120f973a99"
+  }]
+}

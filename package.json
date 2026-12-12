@@ -15,6 +15,8 @@
     "test:preparation": "node -r ts-node/register --test test/diagnosisPreparation.golden.test.ts",
     "test:business-web-consultation": "node -r ts-node/register --test test/businessWebConsultation.golden.test.ts",
     "test:business-web-consultation:api": "node -r ts-node/register --test test/businessWebConsultation.api.test.ts",
+    "test:business-kaizen-anonymous-kpi": "node -r ts-node/register --test test/businessKaizenAnonymousKpi.integration.test.ts",
+    "test:business-kaizen-anonymous-kpi:postgres": "node -r ts-node/register --test test/businessKaizenAnonymousKpi.pg.test.ts",
     "test:business-web-consultation:browser": "playwright test --config=test/businessWebConsultation.playwright.config.ts",
     "test:diagnosis:browser": "playwright test --config=test/diagnosis.playwright.config.ts",
     "migrate": "node --env-file=.env -r ts-node/register migrations/runner.ts",
@@ -79,6 +81,6 @@
     "body-parser": "1.20.9",
     "brace-expansion@1.1.18": "1.1.21",
     "proxy-addr": "2.0.8",
-    "unzipper": "0.12.4"
+    "unzipper": "0.12.5"
   }
 }

@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 
 export type MarketingInitiativeInput = {
   initiativeName: string;
-  serviceKey: 'IT_KAIZEN' | 'BUSINESS_WEB';
+  serviceKey: 'IT_KAIZEN' | 'BUSINESS_WEB' | 'SECUMIE_WEB' | 'SECUMIE_INSIGHT';
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
@@ -20,7 +20,7 @@ const hearingCompletedStatuses = [
   'PRELIMINARY_SCOPE_READY','REPORT_REVIEW_REQUIRED','REPORT_APPROVED','FEEDBACK_PENDING','FEEDBACK_COMPLETED','CLOSED',
 ];
 
-function map(row: Record<string, unknown>) {
+function map(row: Record<string, unknown>): any {
   return {
     initiativeId: row.initiative_id, initiativeName: row.initiative_name, serviceKey: row.service_key,
     utmSource: row.utm_source, utmMedium: row.utm_medium, utmCampaign: row.utm_campaign,

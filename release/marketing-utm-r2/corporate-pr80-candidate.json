@@ -1,0 +1,35 @@
+{
+  "status": "SOURCE_CANDIDATE_DEFAULT_OFF_NOT_DEPLOYED",
+  "repository": "yoshihisahagisaka/atlib-corporate-site",
+  "draft_pr": 80,
+  "head": "431e05e3dd31f47ded5a7a04db93048cc9b76fb6",
+  "base": "feat/business-web-service-release-20261121",
+  "public_url": "https://service.atlib.jp/business-web/self-check/",
+  "public_origin": "https://service.atlib.jp",
+  "sales_tools_endpoint_candidate": "https://sales.atlib.jp/api/public/business-kaizen/anonymous-events",
+  "turnstile_actions": ["diagnosis_start", "diagnosis_complete"],
+  "production_enablement": {
+    "BUSINESS_KAIZEN_ANONYMOUS_KPI_ENABLED": "true only after both runtime gates and explicit approval",
+    "BUSINESS_KAIZEN_ANONYMOUS_KPI_TURNSTILE_SITE_KEY": "existing dedicated Production widget site key reference; value not stored in Git",
+    "BUSINESS_KAIZEN_ANONYMOUS_KPI_API_ENDPOINT": "https://sales.atlib.jp/api/public/business-kaizen/anonymous-events",
+    "BUSINESS_KAIZEN_ANONYMOUS_KPI_ALLOWED_ORIGINS": "https://service.atlib.jp"
+  },
+  "live_readback_2026_12_12": {
+    "index_sha256": "4b717a9cc201ca756b1161ddbf6319b6a7c9bbd20a07b9c22b44d20c34162ae6",
+    "javascript_sha256": "fb363ad6edc61e12e3370882e1aa80a282fc189c018248a4eaf561156721735b",
+    "candidate_index_sha256": "b84053832f41fe595de82bcf75cdf193ae86445db5941829a83d2c198cc3f427",
+    "candidate_javascript_sha256": "4676e6809800af06816bcab5c052da89ee5efa1361be91280a6049221c546d61",
+    "live_csp_connect_src": "self plus https://sales.atlib.jp",
+    "candidate_not_live": true
+  },
+  "inherited_evidence": {
+    "browser": "8/8 PASS at PR #80 HEAD; not rerun because this release package changes no Corporate source bytes",
+    "source_evidence": "docs/business-kaizen-package-e2c-source-evidence.md in PR #80"
+  },
+  "approval_required": [
+    "Production Turnstile widget hostname/action and Invisible-mode readback",
+    "Corporate candidate build/security gate",
+    "Sales Tools PUBLIC_READY plus Corporate ENABLED coordinated activation",
+    "non-public candidate E2E before traffic"
+  ]
+}

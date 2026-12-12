@@ -1,0 +1,35 @@
+{
+  "status": "PRODUCTION_PREPARATION_ONLY_NO_DEPLOY",
+  "functional_acceptance_head": "ee15ceb14cafddd11c041634c4d994d1aa102ecc",
+  "preparation_head": "50947bec4337ce28f87028e3a5c67c5d2588bfab",
+  "staff": {
+    "source_head": "50947bec4337ce28f87028e3a5c67c5d2588bfab",
+    "image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:ab2238ae189b0f8691103ddb0254e593504e1b81635cfbaabb7030d1b6a0527b",
+    "build_id": "ce635f5a-7348-42f2-949f-555ccf15d135",
+    "scan_id": "projects/msp-zabbix/locations/asia/scans/be0860e8-2b67-439e-a064-88d09795c8d9",
+    "identity_gate": "PASS",
+    "severity": {"critical": 0, "high": 10, "unknown": 3},
+    "gate": "NO_GO_RESIDUAL_RISK_APPROVAL_REQUIRED",
+    "unzipper_fix": "CVE-2026-59972 removed by unzipper 0.12.5",
+    "residual_fix_available": false
+  },
+  "secumie_public_web_insight": {
+    "source_head": "9a606652b5b29f3183d7ed89bde43c070cb2aea1",
+    "image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/secumie-general@sha256:287c738355e1de8f73a5de1fecf20a173a98e2a5393378fa6c04258e43466415",
+    "build_id": "68a18da0-47b6-4502-99b2-2855daf5e3c4",
+    "scan_id": "projects/msp-zabbix/locations/asia/scans/e937a9f9-de66-4e4c-8ae5-194f6a61cbf0",
+    "identity_gate": "PASS",
+    "severity": {"critical": 0, "high": 0, "unknown": 0},
+    "gate": "SECURITY_SCAN_PASS"
+  },
+  "migrations": {
+    "sales_tools": "migration-allowlists/production-marketing-utm-minimal-sales-tools-039.json",
+    "secumie_general": "migration-allowlists/production-marketing-utm-r2-secumie-general-007.json",
+    "included": ["039_marketing_initiative_service_keys.sql", "007_general_lead_utm_prod.sql"],
+    "excluded": ["040_business_kaizen_anonymous_kpi_daily.sql"],
+    "execution_authorized": false
+  },
+  "deploy_authorized": false,
+  "traffic_authorized": false,
+  "merge_authorized": false
+}

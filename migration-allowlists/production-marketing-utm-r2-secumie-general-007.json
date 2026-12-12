@@ -1,0 +1,40 @@
+{
+  "status": "APPROVED_FOR_ARTIFACT_GENERATION",
+  "environment": "production",
+  "database": "secumie_general",
+  "application_rc_sha": "1859a0177a04b3d2dab02780a252e4c6737c2bd3",
+  "release_decision": {
+    "date": "2026-12-12",
+    "scope": "Create and inspect the dedicated SECU:MIE General 007 artifact and run isolated/read-only gates only.",
+    "migration_execution_authorized": false
+  },
+  "artifact_generation": {
+    "permitted": true,
+    "scope": "Artifact inspection only; no Registry push, Production Job execution, migration, deploy, traffic change, or merge."
+  },
+  "runner": {
+    "implementation": "src/db/migrate.ts",
+    "contract": "one connection; advisory lock; BEGIN; SQL; ledger INSERT; COMMIT per file",
+    "new_runner_allowed": false
+  },
+  "baseline": {
+    "required_applied_once": [
+      "001_general_lead_prod.sql",
+      "002_general_consultation_prod.sql",
+      "003_insight_result_history_prod.sql",
+      "004_company_group_prod.sql",
+      "005_general_role_acl_prod.sql",
+      "006_insight_revision_limit_prod.sql"
+    ],
+    "required_unapplied": ["007_general_lead_utm_prod.sql"],
+    "reject_migration_number_greater_than": 6
+  },
+  "migrations": [{
+    "order": 1,
+    "filename": "007_general_lead_utm_prod.sql",
+    "source_path": "release/marketing-utm-r2/migrations/secumie_general/007_general_lead_utm_prod.sql",
+    "git_blob_id": "2d028d239a4097b884f02c6651e3b30eebb88432",
+    "byte_count": 1139,
+    "sha256": "71a689a0bb5bdb682076edbaa87d8e9333860ce273bef76a556d22159819398d"
+  }]
+}

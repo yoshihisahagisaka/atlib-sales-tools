@@ -7,7 +7,7 @@ import { SecumieGeneralLimits, GeneralLimitError } from './secumieGeneralLimits'
 import { consultationSchema } from '../services/secumieConsultationHandoff';
 import {generalConsultationSchema,type SecumieGeneralConsultation} from '../services/secumieGeneralConsultation';
 import type { WscHtmlService } from '../services/wscHtmlService';
-import { generalLeadInputSchema, normalizeGeneralTarget, type SecumieGeneralLeadRepo } from '../services/secumieGeneralLeadRepo';
+import { generalLeadInputSchema, sanitizeGeneralUtm, normalizeGeneralTarget, type SecumieGeneralLeadRepo } from '../services/secumieGeneralLeadRepo';
 
 type Kind = 'WEB' | 'INSIGHT';
 type Verify = (token: string, ip: string, action: string) => Promise<boolean>;
@@ -71,7 +71,7 @@ export function createSecumieGeneralRuntime(options: {
   });
   app.post(prefix + '/api/start', express.json({ limit: '16kb', strict: true }), async (req: Request, res) => {
     if (req.get('origin') !== 'https://' + options.hostname || !req.is('application/json')) { res.sendStatus(403); return; }
-    const parsed=startSchema.safeParse(req.body);
+    const parsed=startSchema.safeParse(sanitizeGeneralUtm(req.body));
     if(!parsed.success){res.status(422).json({code:'INVALID_REQUEST'});return;}
     if(!options.leads){res.status(503).json({code:'NOT_READY'});return;}
     const {turnstileToken,targetUrl,mailDomain,...data}=parsed.data;

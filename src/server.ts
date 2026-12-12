@@ -102,7 +102,6 @@ async function main(): Promise<void> {
   const webDevelopmentPartnerLeadRepo = new WebDevelopmentPartnerLeadRepo(pool);
   const businessWebConsultationLeadRepo = new BusinessWebConsultationLeadRepo(pool);
   const freeDiagnosisSalesLauncherRepo = new FreeDiagnosisSalesLauncherRepo(pool);
-  const marketingInitiativeRepo = new MarketingInitiativeRepo(pool);
   const testCaseManagementRepo = new TestCaseManagementRepo(pool);
   const freeDiagnosisRuleBasedCaseRepo = new FreeDiagnosisRuleBasedCaseRepo(pool);
   const vs1ReviewReportFeedbackRepo = new Vs1ReviewReportFeedbackRepo(pool);
@@ -124,6 +123,7 @@ async function main(): Promise<void> {
   const generalAdminPool=process.env.SECUMIE_GENERAL_ADMIN_ENABLED==='true'
     ?createPool({db:loadGeneralLeadDatabaseConfig('staff')},{max:1,connectionTimeoutMillis:5000}):undefined;
   generalAdminPool?.on('error',()=>logger.error({event:'secumie_general_admin_pool_error'},'General lead database unavailable'));
+  const serviceMarketingInitiativeRepo=new MarketingInitiativeRepo(pool);
   const itManagementDiagnosisRepo = new ItManagementDiagnosisRepo(pool);
   const preparationRepo = new DiagnosisPreparationRepo(pool);
   const preparationProvider = new AnthropicPreDiagnosisProvider(config.aiAssist.anthropicApiKey);
@@ -271,7 +271,7 @@ async function main(): Promise<void> {
       staffProxyDesignV2SubmissionService, testCaseManagementRepo, new Set(config.testCaseAdminEmails)),
   );
   app.use('/api/admin/marketing-initiatives', ...adminAuthGate,
-    createAdminMarketingInitiativeRouter(marketingInitiativeRepo, freeDiagnosisSalesLauncherRepo));
+    createAdminMarketingInitiativeRouter(serviceMarketingInitiativeRepo, freeDiagnosisSalesLauncherRepo));
   app.use(
     '/api/admin/free-diagnosis-v1',
     ...adminAuthGate,
