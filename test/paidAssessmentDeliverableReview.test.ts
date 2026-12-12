@@ -53,7 +53,14 @@ test('rejects forged event order, status projection and client-like timestamps',
 test('SQL event serialization preserves least-privilege runtime INSERT',()=>{
   const sql=readFileSync(join(process.cwd(),'prototypes/paid-assessment-work-tool/deliverable-review.sql'),'utf8');
   assert.match(sql,/validate_assessment_deliverable_event\(\)\s*\nRETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog/);
-  assert.match(sql,/FROM public\.paid_assessment_deliverable_artifact_v1 WHERE id=NEW\.artifact_id FOR UPDATE/);
+  assert.match(sql,/pg_advisory_xact_lock\(pg_catalog\.hashtextextended\('assessment-artifact:' \|\| NEW\.artifact_id::TEXT, 0\)\)/);
+  assert.match(sql,/FROM public\.paid_assessment_deliverable_artifact_v1 WHERE id=NEW\.artifact_id;/);
+  assert.doesNotMatch(sql,/WHERE id=NEW\.artifact_id FOR UPDATE/);
   assert.match(sql,/REVOKE ALL ON FUNCTION public\.validate_assessment_deliverable_event\(\) FROM PUBLIC/);
   assert.match(sql,/-- No grants: R6 role\/ACL and customer release authority remain approval gates\./);
+});
+
+test('author and internal approver are separated even if a permission is presented',()=>{
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},
+    {...authority(),authenticatedActor:'Consultant@example.test'},bytes),/author cannot approve/);
 });

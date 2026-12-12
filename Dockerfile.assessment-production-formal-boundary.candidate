@@ -1,0 +1,18 @@
+ARG SOURCE_REVISION
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe
+WORKDIR /app
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+ENV NODE_ENV=production P2B_EXECUTION_AUTHORIZED=false
+COPY --from=deps --chown=65532:65532 /app/node_modules ./node_modules
+COPY --chown=65532:65532 assessmentProductionFormalBoundaryAtomic.cjs runAssessmentProductionFormalBoundary.cjs verifyAssessmentProductionFormalBoundary.cjs ./scripts/migration/
+COPY --chown=65532:65532 candidate-sql ./candidate-sql
+COPY --chown=65532:65532 manifest.json foundation-manifest.json production-assessment-formal-boundary-numbering.candidate.json ./
+USER 65532:65532
+ENTRYPOINT ["/nodejs/bin/node"]
+CMD ["scripts/migration/runAssessmentProductionFormalBoundary.cjs"]
