@@ -1,10 +1,14 @@
 {
-  "status": "R4_SOURCE_CANDIDATE_NOT_BUILT_SECURITY_NO_GO",
+  "status": "R4_CANDIDATE_BUILT_SECURITY_NO_GO_RESIDUAL_APPROVAL_REQUIRED",
   "source_base_head": "69e022daf16d89c5932fad080046965e12f3322d",
+  "candidate_source_head": "3f0684b29fcb7114ae9c2faa814488a3bc8967a3",
   "base_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:8b265047f03b46c809278a7784ef68a3214c4b87183bc60a0eba0a3858fa067b",
+  "candidate_image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:0da2b4822e2540b6cd0ba09bfc303acff8074c8f48d533d80173149962c9a0df",
+  "cloud_build_id": "46982ceb-69d2-406b-8665-4e9d2669a02b",
+  "scan_id": "projects/msp-zabbix/locations/asia/scans/667b63ab-a6e2-4074-a322-e8bd0bbb7715",
   "security_plan": "docs/wsc-staff-commercial-security-gate-plan-20261211.md",
   "preserves_approved_wsc_from_base": true,
-  "registry_push_authorized": false,
+  "registry_push_authorized": true,
   "deploy_authorized": false,
   "traffic_authorized": false,
   "copied_runtime_files": [
@@ -40,7 +44,7 @@
     "status": "CANDIDATE_BUILT_SECURITY_GATE_NO_GO_CRITICAL"
   },
   "base_security_evidence": "Existing scan C0/H12/Unknown3; not transferable; NO-GO",
-  "production_preservation_verified": false,
+  "production_preservation_verified": true,
   "glib_gate": {
     "distribution": "debian13",
     "source_package": "glib2.0",
