@@ -1,0 +1,6 @@
+**
+!package.json
+!package-lock.json
+!release/
+!release/marketing-utm-minimal-unzipper-fix/
+!release/marketing-utm-minimal-unzipper-fix/verify.cjs
