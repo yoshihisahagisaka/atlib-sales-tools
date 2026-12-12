@@ -43,9 +43,9 @@ BEGIN
     OR has_schema_privilege(target_oid,'public','CREATE')
  THEN RAISE EXCEPTION 'P2B_TARGET_DATABASE_OR_SCHEMA_ACL'; END IF;
  -- No login in another connectable application DB via PUBLIC or another grant.
- -- System-maintenance DBs are assessed independently before enabling LOGIN.
+ -- Google-managed/system-maintenance DBs are assessed independently before enabling LOGIN.
  IF EXISTS (SELECT 1 FROM pg_database d WHERE d.datallowconn
-   AND d.datname NOT IN ('sales_tools','postgres','template0','template1')
+   AND d.datname NOT IN ('sales_tools','cloudsqladmin','postgres','template0','template1')
    AND (has_database_privilege(target_oid,d.oid,'CONNECT') OR has_database_privilege(target_oid,d.oid,'TEMP') OR has_database_privilege(target_oid,d.oid,'CREATE')))
  THEN RAISE EXCEPTION 'P2B_OTHER_DATABASE_EFFECTIVE_ACL'; END IF;
  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -53,6 +53,15 @@ BEGIN
    AND n.nspname NOT LIKE 'pg_temp%' AND c.relkind IN ('r','p','v','m','f')
    AND has_table_privilege(target_oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
  THEN RAISE EXCEPTION 'P2B_PREMIGRATION_TABLE_ACCESS'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+   AND n.nspname NOT LIKE 'pg_temp%' AND c.relkind='S'
+   AND has_sequence_privilege(target_oid,c.oid,'USAGE,SELECT,UPDATE'))
+ THEN RAISE EXCEPTION 'P2B_PREMIGRATION_SEQUENCE_ACCESS'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+   AND n.nspname NOT LIKE 'pg_temp%' AND has_function_privilege(target_oid,p.oid,'EXECUTE'))
+ THEN RAISE EXCEPTION 'P2B_PREMIGRATION_FUNCTION_ACCESS'; END IF;
 END
 $guard$;
 SELECT rolname,rolcanlogin,rolsuper,rolcreatedb,rolcreaterole,rolreplication,
