@@ -39,7 +39,7 @@ test('minimal production candidates stay immutable and deployment remains unauth
  const candidates=JSON.parse(read('release/marketing-utm-minimal-production-candidates.json').toString('utf8'));
  assert.match(candidates.staff.image,/@sha256:[a-f0-9]{64}$/);
  assert.equal(candidates.staff.gate,'NO_GO_RESIDUAL_RISK_APPROVAL_REQUIRED');
- assert.match(candidates.staff.image,/sha256:f455197eefbc93c173336e601b7905bcc9057f1300c459181ae6137cbdcc45e6$/);
+ assert.match(candidates.staff.image,/sha256:ab2238ae189b0f8691103ddb0254e593504e1b81635cfbaabb7030d1b6a0527b$/);
  assert.deepEqual(candidates.staff.severity,{critical:0,high:10,unknown:3});
  assert.equal(candidates.staff.residual_fix_available,false);
  assert.match(candidates.secumie_public_web_insight.image,/@sha256:[a-f0-9]{64}$/);

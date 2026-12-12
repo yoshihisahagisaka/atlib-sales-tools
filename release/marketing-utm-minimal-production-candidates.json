@@ -1,12 +1,12 @@
 {
   "status": "PRODUCTION_PREPARATION_ONLY_NO_DEPLOY",
   "functional_acceptance_head": "ee15ceb14cafddd11c041634c4d994d1aa102ecc",
-  "preparation_head": "20dfe9e2b48feea1bdf6bb677e9310f3c644dcb9",
+  "preparation_head": "50947bec4337ce28f87028e3a5c67c5d2588bfab",
   "staff": {
-    "source_head": "20dfe9e2b48feea1bdf6bb677e9310f3c644dcb9",
-    "image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:f455197eefbc93c173336e601b7905bcc9057f1300c459181ae6137cbdcc45e6",
-    "build_id": "ce946431-6bef-4907-a4f8-d888dc86587b",
-    "scan_id": "projects/msp-zabbix/locations/asia/scans/6047fc18-a71a-4925-b419-e5678f7ae2b2",
+    "source_head": "50947bec4337ce28f87028e3a5c67c5d2588bfab",
+    "image": "asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools@sha256:ab2238ae189b0f8691103ddb0254e593504e1b81635cfbaabb7030d1b6a0527b",
+    "build_id": "ce635f5a-7348-42f2-949f-555ccf15d135",
+    "scan_id": "projects/msp-zabbix/locations/asia/scans/be0860e8-2b67-439e-a064-88d09795c8d9",
     "identity_gate": "PASS",
     "severity": {"critical": 0, "high": 10, "unknown": 3},
     "gate": "NO_GO_RESIDUAL_RISK_APPROVAL_REQUIRED",
