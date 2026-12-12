@@ -21,6 +21,8 @@
 !release/marketing-utm-r2/staff-overlay/verify-runtime.cjs
 !prototypes/pira-union-diagnosis-v2/
 !prototypes/pira-union-diagnosis-v2/**
+!prototypes/secumie-general/
+!prototypes/secumie-general/**
 **/.env*
 **/*.pem
 **/*.key
