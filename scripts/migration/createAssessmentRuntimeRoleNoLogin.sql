@@ -17,9 +17,9 @@ BEGIN
  THEN RAISE EXCEPTION 'P2B_ROLE_EXISTS'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='sales_tools_migration')
  THEN RAISE EXCEPTION 'P2B_MIGRATION_ROLE_MISSING'; END IF;
- IF NOT EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename='037_design_v2_paid_assessment_source_handoff.sql')
-    OR NOT EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename='038_paid_assessment_preparation_selection.sql')
- THEN RAISE EXCEPTION 'P2B_FOUNDATION_MISSING'; END IF;
+ -- Exact P2a Ledger 40 is verified immediately before this transaction by
+ -- sales_tools_migration. The postgres Cloud SQL administrator intentionally
+ -- has no SELECT grant on the application-owned ledger.
 END
 $guard$;
 CREATE ROLE sales_tools_assessment_runtime
