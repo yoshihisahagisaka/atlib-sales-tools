@@ -1,18 +1,30 @@
 -- CANDIDATE ONLY. Apply only after the twelve reviewed Assessment SQL files,
 -- role provisioning approval, and atomic route cut-over. No role creation,
 -- default ACL change, legacy pool change, or Core resolver exposure.
-DO $$
-DECLARE r pg_roles%ROWTYPE;
+DO $role_guard$
+DECLARE
+  g pg_catalog.pg_roles%ROWTYPE;
+  l pg_catalog.pg_roles%ROWTYPE;
 BEGIN
-  SELECT * INTO r FROM pg_roles WHERE rolname='sales_tools_assessment_runtime';
-  IF NOT FOUND OR r.rolsuper OR r.rolbypassrls OR r.rolcreatedb OR r.rolcreaterole OR NOT r.rolcanlogin THEN
-    RAISE EXCEPTION 'Assessment runtime role is absent or privileged';
-  END IF;
-  IF (EXISTS(SELECT 1 FROM pg_roles WHERE rolname='sales_tools_app') AND pg_has_role('sales_tools_assessment_runtime','sales_tools_app','MEMBER')) OR
-     (EXISTS(SELECT 1 FROM pg_roles WHERE rolname='cloudsqlsuperuser') AND pg_has_role('sales_tools_assessment_runtime','cloudsqlsuperuser','MEMBER')) THEN
-    RAISE EXCEPTION 'Assessment runtime role has forbidden membership';
-  END IF;
-END $$;
+  SELECT * INTO STRICT g FROM pg_catalog.pg_roles
+    WHERE rolname='sales_tools_assessment_runtime';
+  SELECT * INTO STRICT l FROM pg_catalog.pg_roles
+    WHERE rolname='sales_tools_assessment_login';
+  IF g.rolcanlogin OR NOT l.rolcanlogin
+     OR g.rolconnlimit<>1 OR l.rolconnlimit<>1
+     OR NOT g.rolinherit OR NOT l.rolinherit
+     OR g.rolsuper OR g.rolcreatedb OR g.rolcreaterole OR g.rolreplication OR g.rolbypassrls
+     OR l.rolsuper OR l.rolcreatedb OR l.rolcreaterole OR l.rolreplication OR l.rolbypassrls
+     OR has_schema_privilege(g.oid,'public','CREATE')
+     OR has_schema_privilege(l.oid,'public','CREATE')
+     OR EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=g.oid)
+     OR (SELECT count(*) FROM pg_catalog.pg_auth_members WHERE member=l.oid)<>1
+     OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members
+         WHERE member=l.oid AND roleid=g.oid AND NOT admin_option
+           AND inherit_option AND set_option)
+  THEN RAISE EXCEPTION 'P2B_FORMAL_ROLE_BOUNDARY'; END IF;
+END
+$role_guard$;
 
 REVOKE CREATE ON SCHEMA public FROM sales_tools_assessment_runtime;
 
@@ -102,16 +114,22 @@ CREATE POLICY assessment_workspace_formal_read ON public.paid_assessment_workspa
   AND current_setting('atlib.assessment_permission',true) IN
     ('WORK_READ','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RECONCILE','DELIVERABLE_RELEASE'));
 
+REVOKE EXECUTE ON FUNCTION public.prevent_assessment_work_pattern_revision_mutation() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.prevent_assessment_workspace_draft_mutation() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.prevent_assessment_budget_draft_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.resolve_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC,sales_tools_assessment_runtime;
 REVOKE ALL ON FUNCTION public.resolve_local_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.resolve_local_paid_assessment_case_access(UUID,TEXT,TEXT,TEXT) TO sales_tools_assessment_runtime;
 
 DO $$
+DECLARE r text;
 BEGIN
-  IF has_schema_privilege('sales_tools_assessment_runtime','public','CREATE') OR
-     has_table_privilege('sales_tools_assessment_runtime','public.paid_assessment_case_binding_v1','SELECT') OR
-     has_table_privilege('sales_tools_assessment_runtime','public.paid_assessment_case_assignment_v1','SELECT') OR
-     has_table_privilege('sales_tools_assessment_runtime','public.paid_assessment_workspace_draft_v1','INSERT') THEN
-    RAISE EXCEPTION 'Assessment runtime effective privilege exceeds candidate';
-  END IF;
+  FOREACH r IN ARRAY ARRAY['sales_tools_assessment_runtime','sales_tools_assessment_login'] LOOP
+    IF has_schema_privilege(r,'public','CREATE') OR
+       has_table_privilege(r,'public.paid_assessment_case_binding_v1','SELECT') OR
+       has_table_privilege(r,'public.paid_assessment_case_assignment_v1','SELECT') OR
+       has_table_privilege(r,'public.paid_assessment_workspace_draft_v1','INSERT') THEN
+      RAISE EXCEPTION 'Assessment runtime effective privilege exceeds candidate';
+    END IF;
+  END LOOP;
 END $$;

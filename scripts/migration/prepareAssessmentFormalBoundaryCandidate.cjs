@@ -9,9 +9,10 @@ const must=(v,why)=>{if(!v)throw Error('ASSESSMENT_FORMAL_CANDIDATE_INVALID:'+wh
 function build(root,reviewed,output){
  const manifestPath=path.join(root,'migration-allowlists/production-assessment-formal-boundary.candidate.json');
  const bytes=Buffer.from(fs.readFileSync(manifestPath,'utf8').replace(/\r?\n/g,'\r\n'),'utf8'),m=JSON.parse(bytes);
- must(sha(bytes)==='d477fd8d99531b5cd50a6791b98732b258f07f512639558c318949aa6779bb3f','MANIFEST_HASH');
+ must(sha(bytes)==='826ac015728fa9347659a9485996e221892fd0aecf540260e739e6c3cef8ce8b','MANIFEST_HASH');
  must(m.status==='CANDIDATE_ONLY_NOT_EXECUTION_APPROVED'&&Object.values(m.execution).every(v=>v===false),'APPROVAL');
- must(m.role.name==='sales_tools_assessment_runtime'&&m.role.pool_max_per_instance===1&&!m.role.fallback_to_legacy_credentials,'ROLE');
+ must(m.role.name==='sales_tools_assessment_runtime'&&!m.role.login&&m.role.connection_limit===1&&m.role.pool_max_per_instance===1&&!m.role.fallback_to_legacy_credentials,'ROLE');
+ must(m.login_role.name==='sales_tools_assessment_login'&&m.login_role.login&&m.login_role.connection_limit===1&&m.login_role.member_of===m.role.name&&!m.login_role.admin_option&&m.login_role.inherit_option&&m.login_role.set_option,'LOGIN_ROLE');
  must(m.atomic_application.protocol==='EXISTING_ADVISORY_LOCK_SINGLE_TRANSACTION'&&m.atomic_application.sql_count===13&&
   m.atomic_application.deny_before_commit&&!m.atomic_application.partial_commit_allowed&&!m.atomic_application.global_default_acl_change,'ATOMIC');
  must(m.atomic_application.ledger_entries==='PENDING_FORMAL_NUMBERING_APPROVAL'&&m.connection.environment_prefix==='ASSESSMENT_DB_'&&
@@ -35,8 +36,8 @@ function build(root,reviewed,output){
   fs.writeFileSync(path.join(output,'foundation-manifest.json'),foundation,{flag:'wx',mode:0o600});
   for(const relative of ['migration-allowlists/production-assessment-formal-boundary-numbering.candidate.json','scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs',
    'scripts/migration/runAssessmentProductionFormalBoundary.cjs','scripts/migration/verifyAssessmentProductionFormalBoundary.cjs',
-   'Dockerfile.assessment-production-formal-boundary.candidate']){
-   const target=path.join(output,path.basename(relative));fs.writeFileSync(target,fs.readFileSync(path.join(root,relative)),{flag:'wx',mode:0o600});
+   'Dockerfile.assessment-production-formal-boundary.candidate','package.json','package-lock.json']){
+   const target=path.join(output,path.basename(relative));fs.writeFileSync(target,gitRaw(root,['show',reviewed+':'+relative]),{flag:'wx',mode:0o600});
   }
   fs.writeFileSync(path.join(output,'PREPARATION_ONLY.txt'),'NO EXECUTION, ROLE, GRANT, SECRET, ROUTE MOUNT OR CUSTOMER DELIVERY APPROVAL.\n',{flag:'wx',mode:0o600});
   fs.writeFileSync(path.join(output,'ATOMIC_APPLICATION_REQUIRED.txt'),'Apply all 13 reviewed SQL files, ACL overlay and approved ledger entries in one transaction under advisory lock (17492026,1). Formal numbering is not approved.\n',{flag:'wx',mode:0o600});

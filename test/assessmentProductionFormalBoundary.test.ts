@@ -9,8 +9,9 @@ test('formal production candidate pins ordered originals, a dedicated role and n
  const manifest=JSON.parse(readFileSync(path.resolve('migration-allowlists/production-assessment-formal-boundary.candidate.json'),'utf8'));
  assert.equal(manifest.status,'CANDIDATE_ONLY_NOT_EXECUTION_APPROVED');assert.equal(manifest.ordered_sql.length,13);
  assert.deepEqual(manifest.requires_foundation,['037_design_v2_paid_assessment_source_handoff.sql','038_paid_assessment_preparation_selection.sql']);
- assert.deepEqual(manifest.role,{name:'sales_tools_assessment_runtime',login:true,superuser:false,bypass_rls:false,createdb:false,createrole:false,inherit:true,
+ assert.deepEqual(manifest.role,{name:'sales_tools_assessment_runtime',login:false,connection_limit:1,superuser:false,bypass_rls:false,createdb:false,createrole:false,inherit:true,
   forbidden_memberships:['sales_tools_app','cloudsqlsuperuser'],schema_create:false,pool_max_per_instance:1,legacy_pool_change:false,fallback_to_legacy_credentials:false});
+ assert.deepEqual(manifest.login_role,{name:'sales_tools_assessment_login',login:true,connection_limit:1,member_of:'sales_tools_assessment_runtime',admin_option:false,inherit_option:true,set_option:true});
  assert.deepEqual(manifest.atomic_application,{protocol:'EXISTING_ADVISORY_LOCK_SINGLE_TRANSACTION',advisory_lock:[17492026,1],role_must_exist_before_transaction:true,
   required_foundation_ledger:['037_design_v2_paid_assessment_source_handoff.sql','038_paid_assessment_preparation_selection.sql'],sql_count:13,
   ledger_entries:'PENDING_FORMAL_NUMBERING_APPROVAL',deny_before_commit:true,partial_commit_allowed:false,global_default_acl_change:false});
@@ -26,6 +27,7 @@ test('formal production candidate pins ordered originals, a dedicated role and n
  const sql=readFileSync(path.resolve('prototypes/paid-assessment-work-tool/production-runtime-acl.candidate.sql'),'utf8');
  assert.doesNotMatch(sql,/CREATE ROLE|ALTER DEFAULT PRIVILEGES/i);assert.match(sql,/FORCE ROW LEVEL SECURITY/);
  assert.match(sql,/GRANT EXECUTE ON FUNCTION public\.resolve_local_paid_assessment_case_access/);
+ for(const name of ['prevent_assessment_work_pattern_revision_mutation','prevent_assessment_workspace_draft_mutation','prevent_assessment_budget_draft_mutation'])assert.match(sql,new RegExp(`REVOKE EXECUTE ON FUNCTION public\\.${name}\\(\\) FROM PUBLIC`));
  assert.match(sql,/REVOKE ALL ON FUNCTION public\.resolve_paid_assessment_case_access[\s\S]*sales_tools_assessment_runtime/);
  assert.match(sql,/paid_assessment_case_binding_v1','SELECT'/);assert.match(sql,/paid_assessment_case_assignment_v1','SELECT'/);
  assert.doesNotMatch(sql,/GRANT[^;]*paid_assessment_case_(?:binding|assignment)_v1[^;]*sales_tools_assessment_runtime/i);

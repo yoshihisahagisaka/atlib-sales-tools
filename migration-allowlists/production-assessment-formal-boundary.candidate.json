@@ -7,7 +7,8 @@
   ],
   "role": {
     "name": "sales_tools_assessment_runtime",
-    "login": true,
+    "login": false,
+    "connection_limit": 1,
     "superuser": false,
     "bypass_rls": false,
     "createdb": false,
@@ -21,6 +22,15 @@
     "pool_max_per_instance": 1,
     "legacy_pool_change": false,
     "fallback_to_legacy_credentials": false
+  },
+  "login_role": {
+    "name": "sales_tools_assessment_login",
+    "login": true,
+    "connection_limit": 1,
+    "member_of": "sales_tools_assessment_runtime",
+    "admin_option": false,
+    "inherit_option": true,
+    "set_option": true
   },
   "atomic_application": {
     "protocol": "EXISTING_ADVISORY_LOCK_SINGLE_TRANSACTION",
@@ -137,9 +147,9 @@
     {
       "order": 13,
       "filename": "production-runtime-acl.candidate.sql",
-      "git_blob_id": "667ef655fd583ad36cfcd606d4a6a08e9434ba6d",
-      "byte_count": 7329,
-      "sha256": "0f14e6926bbc9bee5cf9819795fb3172d014d9e23c3c04eee97056a7ba505c43"
+      "git_blob_id": "e8b8596092facf9a1dce0efcc9e062e6a4149976",
+      "byte_count": 8047,
+      "sha256": "8fc04d7fae7a62c0e1e7514b864cd30a45fe383c8702d523d10a0ace0e8e86c5"
     }
   ],
   "execution": {

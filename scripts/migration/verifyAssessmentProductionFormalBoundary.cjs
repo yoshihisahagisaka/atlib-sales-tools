@@ -1,18 +1,12 @@
 'use strict';
 // Independent SELECT-only verifier. It never invokes the migration runner.
-const fs=require('node:fs'),path=require('node:path');
-const {Pool}=require('pg');
-const {loadBundle,verifyIdentity,verifyPostflight}=require('./assessmentProductionFormalBoundaryAtomic.cjs');
+const {loadBundle,loadProductionContext,verifyBaseline,verifyPostflight}=require('./assessmentProductionFormalBoundaryAtomic.cjs');
 const stop=why=>{throw Error('ASSESSMENT_P2B_POSTFLIGHT_REJECTED:'+why)};
 async function main(){
  if(process.env.P2B_VERIFY_READ_ONLY!=='true')stop('READ_ONLY_GUARD');
- const approvalPath=process.env.P2B_APPROVAL_PATH;if(!approvalPath)stop('APPROVAL_PATH');
- const approval=JSON.parse(fs.readFileSync(path.resolve(approvalPath),'utf8'));
- if(!approval.production||process.env.P2B_APPROVAL_ID!==approval.production.approval_id)stop('APPROVAL_ID');
- if(process.env.P2B_TARGET_CONFIRMATION!=='msp-zabbix:asia-northeast1:msp-customer-portal-db/sales_tools')stop('TARGET');
- if(!process.env.P2B_MIGRATION_PG_URL)stop('PG_URL');
- const bundle=loadBundle('/app',approval),pool=new Pool({connectionString:process.env.P2B_MIGRATION_PG_URL,max:1,application_name:'sales-tools-assessment-p2b-postflight'}),client=await pool.connect();
- try{await client.query('BEGIN READ ONLY');await verifyIdentity(client,'production');await verifyPostflight(client,bundle);await client.query('COMMIT');console.log(JSON.stringify({event:'ASSESSMENT_P2B_POSTFLIGHT_PASS',ledger:53,tables:19,force_rls:15,source_tables:7}));}
+ const phase=process.env.P2B_VERIFY_PHASE;if(phase!=='preflight'&&phase!=='postflight')stop('PHASE');
+ const {approval,pool}=loadProductionContext('/app',phase),bundle=loadBundle('/app',approval),client=await pool.connect();
+ try{await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');if(phase==='preflight')await verifyBaseline(client,bundle,'production');else await verifyPostflight(client,bundle,'production');await client.query('ROLLBACK');console.log(JSON.stringify({event:'ASSESSMENT_P2B_'+phase.toUpperCase()+'_PASS',ledger:phase==='preflight'?40:53,tables:phase==='preflight'?0:19,force_rls:phase==='preflight'?0:15,source_tables:phase==='preflight'?0:7}));}
  catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();await pool.end();}
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1});

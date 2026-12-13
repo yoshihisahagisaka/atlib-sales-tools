@@ -23,14 +23,17 @@ test('offline preparation keeps candidate SQL outside the generic migration dire
  const prepare=readFileSync(path.resolve('scripts/migration/prepareAssessmentFormalBoundaryCandidate.cjs'),'utf8');
  assert.match(prepare,/candidate-sql/);assert.match(prepare,/assessmentProductionFormalBoundaryAtomic\.cjs/);
  assert.match(prepare,/production-assessment-formal-boundary-numbering\.candidate\.json/);
+ assert.match(prepare,/'package\.json','package-lock\.json'/);
  assert.throws(()=>atomic.loadBundle(root),/APPROVAL/);
  assert.equal(candidate.status,'CANDIDATE_ONLY_NOT_RESERVED_NOT_EXECUTION_APPROVED');
+ assert.equal(candidate.ordered_ledger_candidates[0],'042_paid_assessment_work_pattern_revisions.sql');
+ assert.equal(candidate.ordered_ledger_candidates[12],'054_paid_assessment_production_runtime_acl.sql');
 });
 
 test('rejects altered manifest hash, ledger mapping and advisory lock before DB connection',()=>{
  assert.throws(()=>atomic.loadBundle(root,{...approved,manifest_sha256:'0'.repeat(64)}),/MANIFEST_HASH/);
  assert.throws(()=>atomic.loadBundle(root,{...approved,advisory_lock:[17492026,2]}),/LOCK_IDENTITY/);
- const names=[...approved.ordered_ledger_candidates];names[0]='039_unreviewed.sql';
+ const names=[...approved.ordered_ledger_candidates];names[0]='042_unreviewed.sql';
  assert.throws(()=>atomic.loadBundle(root,{...approved,ordered_ledger_candidates:names}),/LEDGER_NAMES/);
  assert.equal(atomic.loadBundle(root,approved).baseline.length,40);
 });
@@ -43,4 +46,8 @@ test('production wrapper and independent verifier remain disabled without separa
  const docker=readFileSync(path.resolve('Dockerfile.assessment-production-formal-boundary.candidate'),'utf8');
  assert.match(docker,/P2B_EXECUTION_AUTHORIZED=false/);assert.match(docker,/USER 65532:65532/);
  assert.match(docker,/verifyAssessmentProductionFormalBoundary\.cjs/);
+ const runner=readFileSync(path.resolve('scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs'),'utf8');
+ const productionWrappers=readFileSync(path.resolve('scripts/migration/runAssessmentProductionFormalBoundary.cjs'),'utf8')+readFileSync(path.resolve('scripts/migration/verifyAssessmentProductionFormalBoundary.cjs'),'utf8');
+ assert.doesNotMatch(productionWrappers,/P2B_MIGRATION_PG_URL/);assert.match(runner,/sales-tools-prod-assessment-formal-042-054-migration/);
+ assert.match(runner,/assessment-p2b-formal-042-054-v1/);assert.match(runner,/BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|verifyBaseline/);
 });
