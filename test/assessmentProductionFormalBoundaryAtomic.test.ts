@@ -51,3 +51,17 @@ test('production wrapper and independent verifier remain disabled without separa
  assert.doesNotMatch(productionWrappers,/P2B_MIGRATION_PG_URL/);assert.match(runner,/sales-tools-prod-assessment-formal-042-054-migration/);
  assert.match(runner,/assessment-p2b-formal-042-054-v1/);assert.match(runner,/BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|verifyBaseline/);
 });
+
+test('independent postflight rejects wrong identity before ledger access',async()=>{
+ const ok={name:'sales_tools',version:'16.16',actor:'sales_tools_migration',session_actor:'sales_tools_migration'};
+ for(const bad of [{name:'other_db'},{actor:'sales_tools_app'},{session_actor:'sales_tools_app'},{version:'17.12'}]){
+  let calls=0;
+  const client={query:async(sql:string)=>{
+   calls++;
+   assert.match(sql,/current_database\(\)/);
+   return {rows:[{...ok,...bad}]};
+  }};
+  await assert.rejects(atomic.verifyPostflight(client,{baseline:[]},'production'),/DATABASE_IDENTITY/);
+  assert.equal(calls,1);
+ }
+});

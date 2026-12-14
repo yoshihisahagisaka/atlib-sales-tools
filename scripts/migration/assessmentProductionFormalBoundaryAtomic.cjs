@@ -169,6 +169,7 @@ async function verifyBaseline(client,bundle,mode='isolated'){
  must(existing.rowCount===0,'FORMAL_OBJECT_COLLISION');
 }
 async function verifyPostflight(client,bundle,mode='isolated'){
+ await verifyIdentity(client,mode);
  await verifyLedger(client,[...bundle.baseline,...LEDGER_NAMES],'POST_LEDGER');
  await verifyRole(client,mode);
  await verifyRoutines(client,true);
