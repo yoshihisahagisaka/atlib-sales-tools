@@ -68,27 +68,57 @@ const expected={
   "secumie-general-leads.html": "d1d9a2d66790c9dd813198e4f14761a32773cafc",
   "business-web-consultation-leads.html": "fa578a338f1550ddf6cd855008ef72499dda4c83"
 };
-const checkOnly=process.argv[2]==="--check";
-const plans=[];
-for(const [name,list] of Object.entries(rules)){
-  const path=dir+name,st=fs.lstatSync(path);
-  if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw Error("INVALID_FILE:"+name);
-  const before=fs.readFileSync(path);
-  let s=before.toString("utf8");
-  if(!Buffer.from(s,"utf8").equals(before))throw Error("INVALID_UTF8:"+name);
-  const blob=crypto.createHash("sha1").update("blob "+before.length+"\0").update(before).digest("hex");
-  if(expected[name]&&blob!==expected[name])throw Error("BASE_BLOB_MISMATCH:"+name);
-  for(const [from,to,n=1] of list){
-    if(s.split(from).length!==n+1)throw Error("MARKER_MISMATCH:"+name);
-    s=s.split(from).join(to);
-  }
-  plans.push({name,path,st,before,after:Buffer.from(s,"utf8")});
+const expectedAfter={
+  "index.html": "d0c8ac40d2db119399e9ecf8f461223ec55b9775",
+  "secumie-general-leads.html": "b785596dbbb4275510282c24c04e645111a46aab",
+  "business-web-consultation-leads.html": "c70798b83e1228d6bb974e8d1f46250188460075"
+};
+const checkOnly=process.argv.length===3&&process.argv[2]==="--check";
+if(process.argv.length!==2&&!checkOnly)throw Error("INVALID_ARGUMENT");
+function inspect(source){
+ const crlf=(source.match(/\r\n/g)||[]).length;
+ const lf=(source.match(/\n/g)||[]).length;
+ const cr=(source.match(/\r/g)||[]).length;
+ if(cr!==crlf||(crlf>0&&crlf!==lf))throw Error("MIXED_OR_UNSUPPORTED_EOL");
+ return {eol:crlf>0?"CRLF":"LF",normalized:crlf>0?source.replace(/\r\n/g,"\n"):source};
 }
-for(const {name,path,st,before,after} of plans){
+const gitBlob=b=>crypto.createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex");
+const sha256=b=>crypto.createHash("sha256").update(b).digest("hex");
+const plans=[],failures=[];
+for(const [name,list] of Object.entries(rules)){
+  try{
+    const path=dir+name,st=fs.lstatSync(path);
+    if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw Error("INVALID_FILE");
+    const before=fs.readFileSync(path);
+    const source=before.toString("utf8");
+    if(!Buffer.from(source,"utf8").equals(before))throw Error("INVALID_UTF8");
+    const rawBlob=gitBlob(before);
+    // Record the measured bytes even if the subsequent content gate fails.
+    console.log(JSON.stringify({path:name,bytes:before.length,rawBlob,sha256:sha256(before)}));
+    let eol="preserve",s=source;
+    if(expected[name]){
+      // Accept ONLY the exact reviewed LF bytes, or their uniform CRLF encoding.
+      const v=inspect(source);eol=v.eol;s=v.normalized;
+      const normalizedBlob=gitBlob(Buffer.from(s,"utf8"));
+      console.log(JSON.stringify({path:name,eol,normalizedBlob,expectedBlob:expected[name]}));
+      if(normalizedBlob!==expected[name])throw Error("BASE_BLOB_MISMATCH");
+    }
+    for(const [from,to,n=1] of list){
+      if(s.split(from).length!==n+1)throw Error("MARKER_MISMATCH");
+      s=s.split(from).join(to);
+    }
+    if(expectedAfter[name]&&gitBlob(Buffer.from(s,"utf8"))!==expectedAfter[name])throw Error("OUTPUT_BLOB_MISMATCH");
+    const after=Buffer.from(eol==="CRLF"?s.replace(/\n/g,"\r\n"):s,"utf8");
+    plans.push({name,path,st,before,after,eol});
+  }catch(e){failures.push(name+":"+e.message);console.error("PORTAL_PREFLIGHT_FAILURE:"+name+":"+e.message)}
+}
+if(failures.length)throw Error("PORTAL_PREFLIGHT_STOP:"+failures.join(";"));
+for(const {name,path,st,before,after,eol} of plans){
   if(!checkOnly){
     fs.writeFileSync(path,after,{flag:"w"});
     const now=fs.statSync(path);
     if(!fs.readFileSync(path).equals(after)||st.mode!==now.mode||st.uid!==now.uid||st.gid!==now.gid)throw Error("WRITE_VERIFY_FAILED:"+name);
   }
-  console.log(JSON.stringify({path:name,before:crypto.createHash("sha256").update(before).digest("hex"),after:crypto.createHash("sha256").update(after).digest("hex")}));
+  console.log(JSON.stringify({path:name,eol,before:sha256(before),after:sha256(after)}));
 }
+console.log("PORTAL_LABELS_"+(checkOnly?"PREFLIGHT":"PATCH")+"=PASS");
