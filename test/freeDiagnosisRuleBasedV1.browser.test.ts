@@ -110,7 +110,7 @@ test('Public Customer Selfは事前アンケートから申込み・予約導線
   await expect(page.locator('#diagnosis-shell')).toBeHidden();
   await page.locator('#diagnosis-guide [data-start-diagnosis]').first().click();
   await expect(page.locator('#diagnosis-guide')).toBeHidden();
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex,follow');
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'index,follow,max-image-preview:large');
   await expect(page.getByText('今回の回答者のお立場を教えてください', { exact: true })).toBeVisible();
   await page.getByLabel('経営者・役員').check(); await page.click('#start-questions');
   await expect(page.getByText('事前アンケート 1 / 7', { exact: true })).toBeVisible();
