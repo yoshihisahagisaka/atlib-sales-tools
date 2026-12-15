@@ -105,7 +105,12 @@ test('Public Customer Selfは事前アンケートから申込み・予約導線
   const context = await browser.newContext(); const page = await context.newPage();
   const before = Number((await h.pool.query('SELECT count(*)::int AS count FROM it_management_public_self_submission')).rows[0].count);
   await page.goto(h.url + '/it-management-kaizen/free-diagnosis/?acquisition_source_type=EVENT&acquisition_source_name=SHINSEIKAI&utm_source=shinseikai&utm_medium=flyer_qr&utm_campaign=it_management_kaizen_free_diagnosis');
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex,follow');
+  await expect(page.locator('#diagnosis-guide')).toBeVisible();
+  await expect(page.locator('#diagnosis-guide [data-start-diagnosis]')).toHaveCount(2);
+  await expect(page.locator('#diagnosis-shell')).toBeHidden();
+  await page.locator('#diagnosis-guide [data-start-diagnosis]').first().click();
+  await expect(page.locator('#diagnosis-guide')).toBeHidden();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'index,follow,max-image-preview:large');
   await expect(page.getByText('今回の回答者のお立場を教えてください', { exact: true })).toBeVisible();
   await page.getByLabel('経営者・役員').check(); await page.click('#start-questions');
   await expect(page.getByText('事前アンケート 1 / 7', { exact: true })).toBeVisible();
@@ -136,7 +141,7 @@ test('Public Customer Selfは事前アンケートから申込み・予約導線
   expect(await page.locator('#company').evaluate((element, email) => getComputedStyle(element).borderColor === getComputedStyle(document.querySelector(email)!).borderColor, '#email')).toBe(true);
   await page.fill('#company', '公開UI株式会社'); await page.fill('#name', '経営者'); await page.fill('#email', 'public-ui@example.test');
   await page.fill('#referralPersonName', '紹介 太郎');
-  await expect(page.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', 'https://www.atlib.jp/policy/');
+  await expect(page.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', 'https://www.atlib.jp/privacy-policy/');
   await page.check('#privacy'); await page.check('#use'); await page.click('#submit');
   await expect(page.getByText('無料IT経営診断のお申込みを受け付けました')).toBeVisible();
   const timerex = page.locator('#timerex-link');

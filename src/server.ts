@@ -281,7 +281,20 @@ async function main(): Promise<void> {
   // （逆順だと未認証で/admin/*.htmlが一般static経由で読めてしまう）。
   app.use('/admin', ...adminAuthGate, express.static(path.join(__dirname, '../public/admin')));
 
-  app.use(express.static(path.join(__dirname, '../public')));
+  app.use(express.static(path.join(__dirname, '../public'), {
+    setHeaders: (res, filePath) => {
+      if (filePath !== path.join(__dirname, '../public/it-management-kaizen/free-diagnosis/index.html')) return;
+      const canonicalHost = (value: string | string[] | undefined): boolean =>
+        typeof value === 'string' && /^sales\.atlib\.jp(?::443)?$/iu.test(value);
+      const host = res.req?.headers.host;
+      const forwarded = res.req?.headers['x-forwarded-host'];
+      if (process.env.K_SERVICE !== 'sales-tools' ||
+          !canonicalHost(host) ||
+          (forwarded !== undefined && !canonicalHost(forwarded))) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      }
+    },
+  }));
   app.use(safeRequestError);
 
   const server = app.listen(config.port, () => {
