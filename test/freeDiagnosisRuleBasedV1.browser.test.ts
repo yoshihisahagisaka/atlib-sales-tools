@@ -141,7 +141,7 @@ test('Public Customer Selfは事前アンケートから申込み・予約導線
   expect(await page.locator('#company').evaluate((element, email) => getComputedStyle(element).borderColor === getComputedStyle(document.querySelector(email)!).borderColor, '#email')).toBe(true);
   await page.fill('#company', '公開UI株式会社'); await page.fill('#name', '経営者'); await page.fill('#email', 'public-ui@example.test');
   await page.fill('#referralPersonName', '紹介 太郎');
-  await expect(page.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', 'https://www.atlib.jp/policy/');
+  await expect(page.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', 'https://www.atlib.jp/privacy-policy/');
   await page.check('#privacy'); await page.check('#use'); await page.click('#submit');
   await expect(page.getByText('無料IT経営診断のお申込みを受け付けました')).toBeVisible();
   const timerex = page.locator('#timerex-link');
