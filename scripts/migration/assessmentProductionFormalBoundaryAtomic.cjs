@@ -6,10 +6,11 @@ const canonicalManifest=b=>Buffer.from(b.toString('utf8').replace(/\r?\n/g,'\r\n
 const fail=why=>{throw Error('ASSESSMENT_P2B_ATOMIC_REJECTED:'+why)};
 const must=(value,why)=>{if(!value)fail(why)};
 const MANIFEST_SHA='826ac015728fa9347659a9485996e221892fd0aecf540260e739e6c3cef8ce8b';
-const NUMBERING_SHA='5aa3cb48dc7740d609ce99ee615513847e85c07c96ec704a64dee16b95959f17';
-const APPROVAL_ID='assessment-p2b-formal-042-054-v1';
+const NUMBERING_SHA='aa650c263c53ecbd2c2933cfabb95c1d74b490aab259745db49234a6cd1f0845';
+const APPROVAL_ID='assessment-p2b-formal-042-054-v2';
 const FOUNDATION_SHA='83c3028084f8b38cce2518f741bfa197fce52067e0de2beb7250846541551af1';
 const FOUNDATION_PATH='migration-allowlists/production-assessment-foundation-037-038.candidate.json';
+const BASELINE_ADDITIONAL=Object.freeze(['039_marketing_initiative_service_keys.sql']);
 const ROLE='sales_tools_assessment_runtime';
 const LOGIN_ROLE='sales_tools_assessment_login';
 const PRINCIPALS=Object.freeze([ROLE,LOGIN_ROLE]);
@@ -87,7 +88,8 @@ function loadBundle(root,approval){
  const manifest=JSON.parse(manifestBytes);
  must(sha(manifestBytes)===MANIFEST_SHA&&numbering.manifest_sha256===MANIFEST_SHA,'MANIFEST_HASH');
  must(numbering.status==='APPROVED_FOR_SINGLE_ATOMIC_EXECUTION'&&numbering.migration_numbers_reserved===true&&numbering.execution_approved===true,'APPROVAL');
- must(numbering.baseline_ledger_count===40&&numbering.post_ledger_count===53,'LEDGER_COUNTS');
+ must(numbering.baseline_ledger_count===41&&numbering.post_ledger_count===54,'LEDGER_COUNTS');
+ must(equal(numbering.baseline_additional_applied_exact,BASELINE_ADDITIONAL),'BASELINE_ADDITIONAL_LEDGER');
  must(equal(numbering.ordered_ledger_candidates,LEDGER_NAMES),'LEDGER_NAMES');
  must(equal(numbering.advisory_lock,LOCK),'LOCK_IDENTITY');
  must(manifest.role.name===ROLE&&manifest.role.login===false&&manifest.role.connection_limit===1,'ROLE_IDENTITY');
@@ -103,7 +105,9 @@ function loadBundle(root,approval){
   must(bytes.length===item.byte_count&&sha(bytes)===item.sha256&&item.order===index+1,'SQL:'+item.filename);
   return {source:item.filename,ledger:numbering.ordered_ledger_candidates[index],sql:bytes.toString('utf8')};
  });
- return {manifest,numbering,files,baseline:loadFoundation(root)};
+ const baseline=[...loadFoundation(root),...BASELINE_ADDITIONAL].sort();
+ must(baseline.length===41&&new Set(baseline).size===41,'BASELINE_LEDGER_CONTRACT');
+ return {manifest,numbering,files,baseline};
 }
 
 async function verifyRole(client,mode='isolated'){
@@ -221,7 +225,7 @@ async function runAtomicMode(pool,root,approval,hooks,mode){
   }
   await verifyPostflight(client,bundle,mode);
   await client.query('COMMIT');inTransaction=false;
-  return {event:'ASSESSMENT_P2B_ATOMIC_APPLIED',ledger_before:40,ledger_after:53,sql_count:13};
+  return {event:'ASSESSMENT_P2B_ATOMIC_APPLIED',ledger_before:bundle.baseline.length,ledger_after:bundle.baseline.length+bundle.files.length,sql_count:13};
  }catch(error){if(inTransaction)await client.query('ROLLBACK');throw error;}
  finally{try{if(locked)await client.query('SELECT pg_advisory_unlock($1,$2)',LOCK);}finally{client.release();}}
 }

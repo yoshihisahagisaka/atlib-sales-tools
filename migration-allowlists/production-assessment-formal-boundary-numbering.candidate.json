@@ -1,7 +1,8 @@
 {
   "status": "CANDIDATE_ONLY_NOT_RESERVED_NOT_EXECUTION_APPROVED",
-  "baseline_ledger_count": 40,
-  "post_ledger_count": 53,
+  "baseline_ledger_count": 41,
+  "post_ledger_count": 54,
+  "baseline_additional_applied_exact": ["039_marketing_initiative_service_keys.sql"],
   "manifest_sha256": "826ac015728fa9347659a9485996e221892fd0aecf540260e739e6c3cef8ce8b",
   "advisory_lock": [17492026, 1],
   "migration_numbers_reserved": false,

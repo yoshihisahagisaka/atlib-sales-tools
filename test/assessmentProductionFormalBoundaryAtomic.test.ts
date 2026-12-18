@@ -35,7 +35,12 @@ test('rejects altered manifest hash, ledger mapping and advisory lock before DB 
  assert.throws(()=>atomic.loadBundle(root,{...approved,advisory_lock:[17492026,2]}),/LOCK_IDENTITY/);
  const names=[...approved.ordered_ledger_candidates];names[0]='042_unreviewed.sql';
  assert.throws(()=>atomic.loadBundle(root,{...approved,ordered_ledger_candidates:names}),/LEDGER_NAMES/);
- assert.equal(atomic.loadBundle(root,approved).baseline.length,40);
+ const baseline=atomic.loadBundle(root,approved).baseline;
+ assert.equal(baseline.length,41);
+ assert.equal(baseline.filter((name:string)=>name==='039_marketing_initiative_service_keys.sql').length,1);
+ assert.throws(()=>atomic.loadBundle(root,{...approved,baseline_ledger_count:40,post_ledger_count:53}),/LEDGER_COUNTS/);
+ assert.throws(()=>atomic.loadBundle(root,{...approved,baseline_additional_applied_exact:['039_unreviewed.sql']}),/BASELINE_ADDITIONAL_LEDGER/);
+ assert.throws(()=>atomic.loadBundle(root,{...approved,baseline_additional_applied_exact:[]}),/BASELINE_ADDITIONAL_LEDGER/);
 });
 
 test('production wrapper and independent verifier remain disabled without separate approval',()=>{
@@ -49,7 +54,7 @@ test('production wrapper and independent verifier remain disabled without separa
  const runner=readFileSync(path.resolve('scripts/migration/assessmentProductionFormalBoundaryAtomic.cjs'),'utf8');
  const productionWrappers=readFileSync(path.resolve('scripts/migration/runAssessmentProductionFormalBoundary.cjs'),'utf8')+readFileSync(path.resolve('scripts/migration/verifyAssessmentProductionFormalBoundary.cjs'),'utf8');
  assert.doesNotMatch(productionWrappers,/P2B_MIGRATION_PG_URL/);assert.match(runner,/sales-tools-prod-assessment-formal-042-054-migration/);
- assert.match(runner,/assessment-p2b-formal-042-054-v1/);assert.match(runner,/BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|verifyBaseline/);
+ assert.match(runner,/assessment-p2b-formal-042-054-v2/);assert.match(runner,/BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|verifyBaseline/);
 });
 
 test('independent postflight rejects wrong identity before ledger access',async()=>{
@@ -63,5 +68,23 @@ test('independent postflight rejects wrong identity before ledger access',async(
   }};
   await assert.rejects(atomic.verifyPostflight(client,{baseline:[]},'production'),/DATABASE_IDENTITY/);
   assert.equal(calls,1);
+ }
+});
+
+test('rejects missing 039, same-count wrong 039, extra 040 and duplicate before ACL checks',async()=>{
+ const bundle=atomic.loadBundle(root,approved);
+ const baseline:string[]=bundle.baseline;
+ const without039=baseline.filter(name=>name!=='039_marketing_initiative_service_keys.sql');
+ const identity={name:'sales_tools',version:'16.16',actor:'sales_tools_migration',session_actor:'sales_tools_migration'};
+ for(const actual of [without039,[...without039,'039_unreviewed.sql'],[...baseline,'040_business_kaizen_anonymous_kpi_daily.sql'],[...baseline,'039_marketing_initiative_service_keys.sql']]){
+  let calls=0;
+  const client={query:async(sql:string)=>{
+   calls++;
+   if(calls===1){assert.match(sql,/current_database\(\)/);return {rows:[identity]};}
+   assert.equal(calls,2);assert.equal(sql,'SELECT filename FROM public.schema_migrations ORDER BY filename');
+   return {rows:actual.map(filename=>({filename}))};
+  }};
+  await assert.rejects(atomic.verifyBaseline(client,bundle,'production'),/BASELINE_LEDGER/);
+  assert.equal(calls,2);
  }
 });
