@@ -1,4 +1,5 @@
 import {assertWorkspacePresentation,type WorkspacePresentationLayout} from '../domain/paidAssessmentWorkspacePresentation';
+import {assertCustomerDisclosure,type CustomerDisclosureProjection} from '../domain/paidAssessmentCustomerDisclosure';
 import {
   buildScenarioPlanDisplay,
   type ScenarioPlanDisplay,
@@ -848,7 +849,7 @@ function comparisonBlocks(
 
 // Workspace-specific presentation only. The existing D1 projection, readiness,
 // general renderer contract and evidence-backed comparison remain unchanged.
-function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
+function workspaceWordBlocks(layout:WorkspacePresentationLayout,customer?:CustomerDisclosureProjection):WordBlock[]{
   const blocks:WordBlock[]=[];
   const heading=(text:string)=>new Paragraph({text,heading:HeadingLevel.HEADING_1,keepNext:true,spacing:{before:240,after:140}});
   const sub=(text:string)=>new Paragraph({text,heading:HeadingLevel.HEADING_2,keepNext:true,spacing:{before:200,after:100}});
@@ -871,7 +872,7 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
     blocks.push(sub('現状・GAP・原因仮説'));
     for(const area of ['技術','運用','管理']){
       const rows=review.analysis.filter(a=>a.area===area);
-      if(rows.length)blocks.push(sub(area),table(['確認対象・現状','経営課題・GAP','原因仮説'],rows.map(a=>[a.label+'\n'+a.current,a.gap,a.causes.join('\n')||'仮説未設定']),[3200,3200,3200]));
+      if(rows.length)blocks.push(sub(area),table(['確認対象・現状','経営課題・GAP','原因仮説'],rows.map(a=>[a.label+'\n'+a.current+(customer?'\n参照：'+(customer.analysisLabels[review.analysis.indexOf(a)]??[]).join('、'):''),a.gap,a.causes.join('\n')||'仮説未設定']),[3200,3200,3200]));
     }
   }
   blocks.push(heading('2. 改善提案'));
@@ -922,7 +923,10 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
     blocks.push(heading('5. 改善効果の確認・経営判断事項'),paragraph('目標値は実測結果ではありません。実施後に測定し、次の投資を再判断します。'),
       table(['改善案','確認方法・目標'],layout.options.map(o=>[o.id+' '+o.title,o.verification]),[3400,6200]),
       sub('経営者に確認する事項（未決定）'),...review.decisionQuestions.map(paragraph),
-      heading('付録｜根拠・参照一覧'),paragraph('同一参照をまとめ、対応する審査項目・原文IDを追跡可能にしています。'),
+      heading('付録｜根拠・参照一覧'));
+    if(customer)blocks.push(paragraph('開示対象として選択された確認済み情報です。期待する変化や改善案の実施結果を証明するものではありません。'),
+      table(['根拠','確認内容・取得元・確認日','関連する検討項目'],customer.entries.map(e=>[e.label,e.statement+'\n'+e.sourceDescription+'／'+e.confirmedDate,e.appliesTo.join('、')]),[1200,5000,3400]));
+    else blocks.push(paragraph('同一参照をまとめ、対応する審査項目・原文IDを追跡可能にしています。'),
       table(['参照元','適用する審査項目・原文ID'],review.evidence.map(e=>[e.source,e.appliesTo.join('、')]),[3200,6400]));
     return blocks;
   }
@@ -933,9 +937,20 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout):WordBlock[]{
   return blocks;
 }
 
-export async function renderPaidAssessmentWordDraft(
+export async function renderPaidAssessmentWordDraft(input:DeliverableProjectionInput,workspaceLayout?:WorkspacePresentationLayout):Promise<PaidAssessmentWordDraft>{
+  return renderWord(input,workspaceLayout);
+}
+/** Candidate only, never a release operation. The same reviewed layout and
+ * tables are used; status and internal trace fields are excluded at rendering. */
+export async function renderPaidAssessmentCustomerWordCandidate(input:DeliverableProjectionInput,layout:WorkspacePresentationLayout,disclosure:CustomerDisclosureProjection){
+  assertCustomerDisclosure(input,layout,disclosure);
+  const result=await renderWord(input,layout,disclosure);
+  return {bytes:result.bytes,mimeType:result.mimeType,disclosureHash:disclosure.disclosureHash,status:'CUSTOMER_CANDIDATE' as const,customerReleaseAllowed:false as const};
+}
+async function renderWord(
   input: DeliverableProjectionInput,
   workspaceLayout?:WorkspacePresentationLayout,
+  customer?:CustomerDisclosureProjection,
 ): Promise<PaidAssessmentWordDraft> {
   const projection = buildPaidAssessmentDeliverableProjection(input);
   enforceRenderSize(input);
@@ -975,15 +990,15 @@ export async function renderPaidAssessmentWordDraft(
       spacing: { after: 360 },
     }),
     new Paragraph({
-      children: textRuns(projection.purpose),
+      children: textRuns(customer?'経営判断に向けた改善方針と投資計画':projection.purpose),
       alignment: AlignmentType.CENTER,
       spacing: { after: 720, line: 360 },
     }),
-    new Paragraph({
+    ...(!customer?[new Paragraph({
       children: [new TextRun({ text: INTERNAL_STATUS, bold: true, color: '9C0006', size: 28 })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 360 },
-    }),
+    })]:[]),
     new Paragraph({
       children: [new TextRun({
         text: '経営判断の候補は承認済みの判断ではありません。期待する変化は実測済みの変化ではありません。',
@@ -993,7 +1008,7 @@ export async function renderPaidAssessmentWordDraft(
       spacing: { after: 400 },
     }),
     new Paragraph({ children: [new PageBreak()] }),
-    new Paragraph({
+    ...(!customer?[new Paragraph({
       text: '内部確認状況',
       heading: HeadingLevel.HEADING_1,
       spacing: { after: 180 },
@@ -1007,12 +1022,12 @@ export async function renderPaidAssessmentWordDraft(
         size: 26,
       })],
       spacing: { after: 180 },
-    }),
+    })]:[]),
   ];
 
   if(workspaceLayout){
-    children.push(bodyParagraph(workspaceLayout.reviewed?'審査に基づく内部検討案・顧客提出不可。経営判断は未承認です。':'根拠未審査・顧客提出不可。確認事項は末尾に集約しています。'));
-    children.push(...workspaceWordBlocks(workspaceLayout));
+    if(!customer)children.push(bodyParagraph(workspaceLayout.reviewed?'審査に基づく内部検討案・顧客提出不可。経営判断は未承認です。':'根拠未審査・顧客提出不可。確認事項は末尾に集約しています。'));
+    children.push(...workspaceWordBlocks(workspaceLayout,customer));
   }else{
   if (projection.reviewReasons.length === 0) {
     children.push(bodyParagraph('正式承認・顧客納品前'));

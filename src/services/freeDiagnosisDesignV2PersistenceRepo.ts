@@ -696,7 +696,15 @@ export class FreeDiagnosisDesignV2PersistenceRepo {
   }
 
   async getDesignV2ReportDraft(caseId: string, reportId: string): Promise<DesignV2StoredReportDraft> {
-    const result = await this.pool.query<Record<string, unknown>>(
+    return this.getDesignV2ReportDraftWithClient(this.pool, caseId, reportId);
+  }
+
+  async getDesignV2ReportDraftWithClient(
+    client: Pick<Pool, 'query'> | PoolClient,
+    caseId: string,
+    reportId: string,
+  ): Promise<DesignV2StoredReportDraft> {
+    const result = await client.query<Record<string, unknown>>(
       `SELECT id,version,content_version,status,content_json,context_json
          FROM diagnosis_reports
         WHERE id=$1 AND it_management_diagnosis_case_v2_id=$2 AND policy_version='design-v2'`,

@@ -37,6 +37,7 @@ const sourceKinds = new Set([
   'MANAGEMENT_FEEDBACK',
   'CUSTOMER_STATEMENT',
   'CORE_VERIFIED_REFERENCE',
+  'ASSESSMENT_VERIFIED_REFERENCE',
 ]);
 
 function nonblank(
