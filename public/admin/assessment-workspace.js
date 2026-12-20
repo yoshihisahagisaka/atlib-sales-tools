@@ -255,7 +255,9 @@ function addCalculator(d,savedLines){
     finally{importBusy=false;load.disabled=false;copy.disabled=!entries.length;}
   });copy.disabled=true;
   transfer.append(load,copy,status);
-  details.append(transfer);
+  if(context.dedicatedAssessmentRuntime){
+    details.append(el('p','専用Assessmentでは保存済み単独見積もりの取り込みは利用できません。簡易見積もりの集計は利用できます。'));
+  }else details.append(transfer);
   d.box.append(details);
   d.budgetRows=rows;
   for(const saved of savedLines)add(null,saved);
@@ -620,6 +622,9 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
   if(!caseId){by('status').textContent='案件IDがありません。Assessment準備済みの案件から開いてください。';return;}
   try{
     context=await request(path()+'/context');
+    if(context.dedicatedAssessmentRuntime){
+      for(const link of document.querySelectorAll('a[href="/admin/assessment-work-budget.html"]'))link.remove();
+    }
     setOptions(by('target'),context.targets.map(t=>[t.key,t.label]));
     setOptions(by('area'),[['','すべて'],...Object.entries(areaLabels)]);
     setOptions(by('lens'),[['','すべて'],...Object.entries(lensLabels)]);

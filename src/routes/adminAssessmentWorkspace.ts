@@ -62,7 +62,7 @@ export function createAdminAssessmentWorkspaceRouter(
         const patterns=(await scope.master.list()).filter(p=>p.active&&p.status==='REVIEWED');
         return {kind:'UNSAVED_INTERNAL_WORKSPACE_PREVIEW',selection:{id:view.saved.id,version:view.saved.version},
           preparation:view.preparation,customerLabel:view.customerLabel??null,targets:workTargets,patterns,
-          budgetCatalog:getBudgetCatalog(),persistenceEnabled:!!scope.drafts};
+          budgetCatalog:getBudgetCatalog(),persistenceEnabled:!!scope.drafts,...(scopeRunner?{dedicatedAssessmentRuntime:true}:{})};
       });
       res.json(data);
     }catch(error){reply(res,error);}
