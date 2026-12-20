@@ -89,3 +89,44 @@ test('private runtime has one auth boundary and no fallback writes or release ro
     assert.equal(connects,0);assert.equal(stores,0);
   }finally{await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}
 });
+
+test('document scanner is explicit opt-in; partial pin or PDF deployment config rejects',()=>{
+ assert.equal(loadPrivateAssessmentRuntimeConfig(env).scanner,undefined);
+ assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app'}));
+ assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_ACCEPTANCE'}));
+ assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_PDF_ORIGIN:'https://pdf.run.app'}));
+ const scanner=loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_ACCEPTANCE',
+  ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app',ASSESSMENT_SCANNER_IMAGE_DIGEST:'sha256:'+'a'.repeat(64),
+  ASSESSMENT_SCANNER_SIGNATURE_SHA256:'b'.repeat(64)}).scanner;
+ assert.equal(scanner?.imageDigest,'sha256:'+'a'.repeat(64));
+});
+
+test('binary document route denies anonymous, cross-origin and malformed requests before DB/storage/scan',async()=>{
+ let invoked=0;
+ const unavailable=async()=>{invoked++;throw Error('UNEXPECTED_SERVICE');};
+ const pool={connect:unavailable} as unknown as Pool;
+ const artifacts:AssessmentArtifactStore={create:unavailable,read:unavailable};
+ const documents={store:{create:unavailable,read:unavailable},inspector:{inspect:unavailable}};
+ const app=createPrivateAssessmentApp({pool,origin,staffAuth,artifacts,documents});
+ const server=app.listen(0,'127.0.0.1');
+ try{
+  if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
+  const port=(server.address() as AddressInfo).port;
+  const token=new StaffAuthService(staffAuth.jwtSecret).issueSessionToken({email:'synthetic@atlib.jp',
+   identity:{issuer:'https://accounts.google.com',subject:'synthetic-sub'}});
+  const cookie={Cookie:'staff_session='+token};
+  const route=base+'/formal/'+caseId+'/evidence/document/upload';
+  const call=(headers:Record<string,string>)=>new Promise<number>((resolve,reject)=>{
+   const req=request({hostname:'127.0.0.1',port,path:route,method:'POST',headers:{Host:host,...headers}},res=>{
+    res.resume();res.on('end',()=>resolve(res.statusCode!));res.on('error',reject);
+   });req.on('error',reject);req.end('%PDF-test');
+  });
+  const binary={'Content-Type':'application/octet-stream','X-Assessment-Formal':'1',Origin:origin};
+  assert.equal(await call(binary),401);
+  assert.equal(await call({...binary,...cookie,Origin:'https://other.example.test'}),403);
+  assert.equal(await call({...binary,...cookie,'X-Assessment-Formal':'0'}),403);
+  assert.equal(await call({...binary,...cookie,'Content-Type':'text/plain'}),415);
+  assert.equal(await call({...binary,...cookie}),400);
+  assert.equal(invoked,0);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}
+});

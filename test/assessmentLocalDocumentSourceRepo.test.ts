@@ -34,3 +34,27 @@ test('document reservation is transaction-serialized and idempotent only for ide
     new AssessmentLocalDocumentSourceRepo(client,a,store,inspector).reserve(requestId,'PDF',Buffer.from('%PDF-changed'))),/IDEMPOTENCY_CONFLICT/);
   assert.equal(inserts,1);
 });
+
+test('ingestion never uploads a second time following an unknown write result',async()=>{
+  const {ingestAssessmentDocument}=await import('../src/services/assessmentDocumentIngest');
+  let stored:Record<string,unknown>|undefined,inserts=0,uploads=0,committed=false;
+  const client={query:async(sql:string,params:unknown[]=[]):Promise<{rows:any[]}|any>=>{
+    if(sql==='COMMIT'){committed=true;return {rows:[]};}
+    if(sql.includes('resolve_local_paid_assessment_case_access'))return {rows:[access]};
+    if(sql.includes('FROM public.paid_assessment_document_reservation_v1 WHERE case_id=$1 AND request_id=$2'))return {rows:stored?[stored]:[]};
+    if(sql.startsWith('INSERT INTO public.paid_assessment_document_reservation_v1')){
+      inserts++;stored={case_id:params[0],request_id:params[1],source_id:params[2],source_format:params[3],
+        expected_sha256:params[4],expected_size:params[5],reserved_by:params[6]};return {rows:[]};
+    }
+    if(sql.includes('LEFT JOIN public.paid_assessment_document_original_v1'))return {rows:stored?[stored]:[]};
+    return {rows:[]};
+  },release:()=>{}} as unknown as PoolClient;
+  const deps={pool:{connect:async()=>client},store:{create:async()=>{
+    assert.equal(committed,true);uploads++;throw new Error('unknown storage result');
+  },read:async()=>{throw new Error('not registered');}},inspector:{inspect:async()=>{assert.fail('unregistered');}}};
+  const pdf=Buffer.from('%PDF-real-reservation-bytes');
+  const first=await ingestAssessmentDocument(deps,caseId,identity,requestId,'PDF',pdf);
+  assert.equal(first.status,'PENDING_RECONCILIATION');
+  const second=await ingestAssessmentDocument(deps,caseId,identity,requestId,'PDF',pdf);
+  assert.deepEqual(second,first);assert.equal(inserts,1);assert.equal(uploads,1);
+});

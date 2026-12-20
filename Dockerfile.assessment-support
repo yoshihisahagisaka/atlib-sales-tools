@@ -1,0 +1,20 @@
+# Source candidate; no Registry publication / production authorization.
+# Reuses pinned Sales Tools build base and Secure Send ClamAV behavior.
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS assessment-scanner
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clamav clamav-freshclam \
+ && mkdir -p /opt/assessment-signatures \
+ && freshclam --datadir=/var/lib/clamav \
+ && for prefix in main daily bytecode; do \
+      set -- /var/lib/clamav/$prefix.cvd /var/lib/clamav/$prefix.cld; \
+      n=0; for f in "$@"; do if [ -f "$f" ]; then cp "$f" /opt/assessment-signatures/; n=$((n+1)); fi; done; \
+      test "$n" -eq 1 || exit 1; \
+    done \
+ && chmod 0444 /opt/assessment-signatures/* \
+ && chmod 0555 /opt/assessment-signatures \
+ && rm -rf /var/lib/apt/lists/* /var/lib/clamav/*
+WORKDIR /app
+COPY scripts/assessment/supportWorker.cjs ./supportWorker.cjs
+USER 65532:65532
+ENV LANG=C.UTF-8 TZ=UTC
+ENTRYPOINT ["node","/app/supportWorker.cjs"]

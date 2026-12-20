@@ -1,13 +1,13 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod/v3';
 import type {AssessmentDocumentInspector,AssessmentDocumentInspection} from './assessmentLocalDocumentSourceRepo';
-import type {AssessmentDocumentTarget} from './assessmentArtifactStorage';
+import type {AssessmentDocumentTarget,AssessmentArtifactLocation} from './assessmentArtifactStorage';
 
 const hash=z.string().regex(/^[0-9a-f]{64}$/);
 const verdictSchema=z.object({sha256:hash,decision:z.literal('CLEAN'),engine:z.string().trim().min(1).max(100),
   signatureVersion:z.string().trim().min(1).max(100),scannedAt:z.string().datetime()}).strict();
 export type AssessmentMalwareVerdict=z.infer<typeof verdictSchema>;
-export interface AssessmentMalwareScanner{scan(bytes:Uint8Array):Promise<unknown>}
+export interface AssessmentMalwareScanner{scan(bytes:Uint8Array,location?:AssessmentArtifactLocation):Promise<unknown>}
 const MAX_BYTES=32*1024*1024,MAX_XLSX_ENTRIES=2000,MAX_XLSX_UNCOMPRESSED=64*1024*1024,MAX_RATIO=100;
 function stop(code:string):never{throw new TypeError(code);}
 function digest(bytes:Uint8Array){return createHash('sha256').update(bytes).digest('hex');}
@@ -56,11 +56,11 @@ function inspectXlsx(bytes:Buffer){
 export class BoundedAssessmentDocumentInspector implements AssessmentDocumentInspector{
   constructor(private readonly scanner:AssessmentMalwareScanner,private readonly policyVersion:string,
     private readonly now:()=>Date=()=>new Date()){}
-  async inspect(input:Uint8Array,format:AssessmentDocumentTarget['format']):Promise<AssessmentDocumentInspection>{
+  async inspect(input:Uint8Array,format:AssessmentDocumentTarget['format'],location?:AssessmentArtifactLocation):Promise<AssessmentDocumentInspection>{
     if(!(input instanceof Uint8Array)||input.byteLength<5||input.byteLength>MAX_BYTES)stop('ASSESSMENT_DOCUMENT_SIZE_INVALID');
     const bytes=Buffer.from(input),sha256=digest(bytes);
     if(format==='PDF')inspectPdf(bytes);else if(format==='XLSX')inspectXlsx(bytes);else stop('ASSESSMENT_DOCUMENT_FORMAT_INVALID');
-    const verdict=verdictSchema.parse(await this.scanner.scan(Buffer.from(bytes)));
+    const verdict=verdictSchema.parse(await this.scanner.scan(Buffer.from(bytes),location));
     if(verdict.sha256!==sha256)stop('ASSESSMENT_DOCUMENT_SCAN_HASH_MISMATCH');
     const now=this.now().getTime(),scanned=Date.parse(verdict.scannedAt);
     if(!Number.isFinite(now)||!Number.isFinite(scanned)||scanned>now+60_000||now-scanned>24*60*60*1000)

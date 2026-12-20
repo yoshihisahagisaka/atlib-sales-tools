@@ -1,13 +1,16 @@
-import {Router, type Request,type Response} from 'express';
-import type {Pool} from 'pg';
+import {Router,raw, type Request,type Response} from 'express';
+import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import type {} from '../middleware/staffAuth';
-import {withLocalAssessmentCaseAccess,AssessmentCaseAccessError,type AssessmentPermission} from '../services/assessmentCaseAccess';
+import {withLocalAssessmentCaseAccess,AssessmentCaseAccessError,type AssessmentPermission,type LocalAssessmentCaseAccess} from '../services/assessmentCaseAccess';
 import type {PaidAssessmentPreparationSelectionRepo} from '../services/paidAssessmentPreparationSelectionRepo';
 import {WorkspaceDraftError,type AssessmentWorkspaceDraftRepo} from '../services/assessmentWorkspaceDraftRepo';
 
 import {AssessmentLocalEvidenceRepo} from '../services/assessmentLocalEvidenceRepo';
 import {AssessmentLocalTextSourceRepo} from '../services/assessmentLocalTextSourceRepo';
+import {assessmentOriginalReader,type AssessmentDocumentServices} from '../services/assessmentLocalDocumentSourceRepo';
+import {ingestAssessmentDocument} from '../services/assessmentDocumentIngest';
+import {localAssessmentSourceSchema} from '../domain/paidAssessmentLocalEvidence';
 import {AssessmentStandaloneReviewRepo} from '../services/assessmentStandaloneReviewRepo';
 import {standaloneReviewCommandSchema,standaloneReviewInput} from '../domain/paidAssessmentStandaloneReviewCommand';
 import {renderPaidAssessmentWordDraft} from '../services/paidAssessmentWordDraft';
@@ -58,6 +61,7 @@ export function createAdminAssessmentFormalRouter(deps:{
   /** Customer release requires explicit composition approval and a production evidence adapter. */
   enableCustomerRelease?:boolean;
   customerDeliveryEvidenceVerifier?:CustomerDeliveryEvidenceVerifier;
+  documents?:AssessmentDocumentServices;
 }){
   const expectedOrigin=new URL(deps.expectedOrigin).origin;
   const router=Router();
@@ -72,14 +76,15 @@ export function createAdminAssessmentFormalRouter(deps:{
     res.status(503).json({error:'FORMAL_SOURCE_UNAVAILABLE'});
   }
 
-  function requestContext(req:Request,res:Response):boolean{
-    if(!req.is('application/json')){res.status(415).json({error:'JSON_REQUIRED'});return false;}
+  function requestContext(req:Request,res:Response,mime='application/json'):boolean{
+    if(!req.is(mime)){res.status(415).json({error:mime==='application/json'?'JSON_REQUIRED':'CONTENT_TYPE_REQUIRED'});return false;}
     if(req.get('origin')!==expectedOrigin||req.get('x-assessment-formal')!=='1'||req.get('sec-fetch-site')==='cross-site'){
       res.status(403).json({error:'INVALID_FORMAL_REQUEST_CONTEXT'});return false;
     }
     return true;
   }
 
+  const originalReader=(client:PoolClient,access:LocalAssessmentCaseAccess)=>assessmentOriginalReader(client,access,deps.documents);
   // POST is intentional: the exact expected immutable revision is supplied,
   // but identity and authority always come from the authenticated server session.
   router.post('/:caseId/source-snapshot',async(req,res)=>{
@@ -110,13 +115,13 @@ export function createAdminAssessmentFormalRouter(deps:{
       try{
         const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'WORK_READ',async(client,access)=>{
           const current=await readCurrent(client,access,deps.preparation,body.data);
-          const sources=new AssessmentLocalTextSourceRepo(client,access);
+          const sources=originalReader(client,access);
           const evidence=await new AssessmentLocalEvidenceRepo(client,access,sources).listCurrent();
           const review=await new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,sources).currentMetadata();
           return {kind:'FORMAL_CURRENT_SOURCE',customerReleaseAllowed:false as const,
             source:{...body.data,workspaceHash:current.workspaceHash},preparation:current.view.preparation,
             workspace:current.workspace.snapshot,customerLabel:current.view.customerLabel??null,evidence,review,
-            pdfCandidateEnabled:!!deps.standalonePdfConverter&&!!deps.standaloneArtifactStore};
+            pdfCandidateEnabled:!!deps.standalonePdfConverter&&!!deps.standaloneArtifactStore,...(deps.documents&&deps.enableLocalTextEvidence===true?{documentEvidenceEnabled:true}:{})};
         });
         res.json(result);
       }catch(error){reply(res,error);}
@@ -134,7 +139,7 @@ export function createAdminAssessmentFormalRouter(deps:{
         try{
           const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,permission,async(client,access)=>{
             const sources=new AssessmentLocalTextSourceRepo(client,access);
-            const repo=new AssessmentLocalEvidenceRepo(client,access,sources);
+            const repo=new AssessmentLocalEvidenceRepo(client,access,originalReader(client,access));
             return run(repo,sources,body.data);
           });
           res.json({result,customerReleaseAllowed:false});
@@ -152,6 +157,47 @@ export function createAdminAssessmentFormalRouter(deps:{
     router.post('/:caseId/evidence/confirm',evidenceCommand(confirmEvidence,'EVIDENCE_CONFIRM',(repo,_sources,input)=>repo.confirm(input.reference,input.kind)));
     router.post('/:caseId/evidence/revoke',evidenceCommand(revokeEvidence,'EVIDENCE_REVOKE',async(repo,_sources,input)=>{await repo.revoke(input.reference,input.reason);return {revoked:true};}));
   }
+  const documents=deps.documents;
+  if(deps.enableLocalTextEvidence===true&&documents){
+    // Content-type, CSRF and verified identity before reading the binary body.
+    router.post('/:caseId/evidence/document/upload',(req,res,next)=>{
+      if(!requestContext(req,res,'application/octet-stream'))return;
+      if(!req.staffIdentity){res.status(401).json({error:'ASSESSMENT_VERIFIED_IDENTITY_REQUIRED'});return;}
+      if(req.get('content-encoding')&&req.get('content-encoding')!=='identity'){res.status(415).end();return;}
+      next();
+    },raw({type:'application/octet-stream',limit:32*1024*1024,inflate:false}),async(req,res)=>{
+      const id=uuid.safeParse(req.params.caseId),requestId=uuid.safeParse(req.get('x-assessment-request-id')),
+        format=z.enum(['PDF','XLSX']).safeParse(req.get('x-assessment-document-format'));
+      if(!id.success||!requestId.success||!format.success||!Buffer.isBuffer(req.body)){res.status(400).json({error:'INVALID_DOCUMENT_UPLOAD'});return;}
+      try{
+        const result=await ingestAssessmentDocument({...documents,pool:deps.pool},id.data,req.staffIdentity,requestId.data,format.data,req.body);
+        res.status(result.status==='FINALIZED'?201:202).json(result);
+      }catch(error){reply(res,error);}
+    });
+    router.post('/:caseId/evidence/document/record',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const id=uuid.safeParse(req.params.caseId),body=z.object({source:localAssessmentSourceSchema,statement:z.string().trim().min(1).max(4000),
+        kind:z.enum(['OBSERVATION','UNKNOWN'])}).strict().safeParse(req.body);
+      if(!id.success||!body.success||body.data.source.kind!=='DOCUMENT'){res.status(400).json({error:'INVALID_DOCUMENT_OBSERVATION'});return;}
+      try{
+        const result=await withLocalAssessmentCaseAccess(deps.pool,id.data,req.staffIdentity,'EVIDENCE_RECORD',(client,access)=>
+          new AssessmentLocalEvidenceRepo(client,access,originalReader(client,access)).record(body.data));
+        res.status(201).json({result,customerReleaseAllowed:false});
+      }catch(error){reply(res,error);}
+    });
+    router.post('/:caseId/evidence/document/original',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const id=uuid.safeParse(req.params.caseId),body=z.object({reference:localRef}).strict().safeParse(req.body);
+      if(!id.success||!body.success){res.status(400).json({error:'INVALID_DOCUMENT_REFERENCE'});return;}
+      try{
+        const bytes=await withLocalAssessmentCaseAccess(deps.pool,id.data,req.staffIdentity,'EVIDENCE_CONFIRM',(client,access)=>
+          new AssessmentLocalEvidenceRepo(client,access,originalReader(client,access)).documentForConfirmation(body.data.reference));
+        const suffix=bytes.subarray(0,5).toString('ascii')==='%PDF-'?'pdf':'xlsx';
+        res.set('Content-Type','application/octet-stream').set('Content-Disposition','attachment; filename="assessment-original.'+suffix+'"')
+          .set('X-Content-Type-Options','nosniff').set('X-Assessment-Original-Format',suffix).send(bytes);
+      }catch(error){reply(res,error);}
+    });
+  }
   if(deps.enableStandaloneReview===true){
     router.post('/:caseId/review/record',async(req,res)=>{
       if(!requestContext(req,res))return;
@@ -162,7 +208,7 @@ export function createAdminAssessmentFormalRouter(deps:{
       }
       try{
         const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'EVIDENCE_REVIEW',async(client,access)=>{
-          const sources=new AssessmentLocalTextSourceRepo(client,access);
+          const sources=originalReader(client,access);
           const repository=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,sources);
           return repository.record(body.data.source,standaloneReviewInput(body.data),body.data.editorial);
         });
@@ -180,7 +226,7 @@ export function createAdminAssessmentFormalRouter(deps:{
       if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_PREVIEW_COMMAND'});return;}
       try{
         const output=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_GENERATE',async(client,access)=>{
-          const repository=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,new AssessmentLocalTextSourceRepo(client,access));
+          const repository=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,originalReader(client,access));
           const current=await repository.readForArtifact({id:body.data.id,payloadHash:body.data.payloadHash});
           return body.data.format==='DOCX'?renderPaidAssessmentWordDraft(current.assessment,current.layout):
             renderPaidAssessmentExecutiveSlidesDraft({assessment:current.assessment,slides:[]},current.layout);
@@ -200,7 +246,7 @@ export function createAdminAssessmentFormalRouter(deps:{
       const caseId=uuid.safeParse(req.params.caseId),body=standaloneGenerateCommandSchema.safeParse(req.body);
       if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_GENERATION_COMMAND'});return;}
       try{
-        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore,converter:deps.standalonePdfConverter},
+        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore,converter:deps.standalonePdfConverter,documents:deps.documents},
           caseId.data,req.staffIdentity,body.data);
         res.status(result.status==='FINALIZED'?201:202).json(result);
       }catch(error){
@@ -218,7 +264,7 @@ export function createAdminAssessmentFormalRouter(deps:{
         const result=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_APPROVE_INTERNAL',async(client,access)=>{
           // Source locks precede artifact review event lock. No client-supplied
           // actor, approval flag, bytes or current authority.
-          const reviews=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,new AssessmentLocalTextSourceRepo(client,access));
+          const reviews=new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,originalReader(client,access));
           const review=await reviews.readForArtifact({id:body.data.reviewId,payloadHash:body.data.reviewPayloadHash});
           const artifacts=new AssessmentStoredArtifactRepo(client,access,privateStore);
           await artifacts.assertStandaloneApprovalBinding(artifactId.data,review.reviewId,review.payloadHash);
@@ -226,7 +272,7 @@ export function createAdminAssessmentFormalRouter(deps:{
           const manifest=await client.query<{derivation_json:unknown;purpose:string;disclosure_hash:string|null;disclosure_json:unknown}>(`SELECT derivation_json,purpose,disclosure_hash,disclosure_json FROM public.paid_assessment_standalone_artifact_command_v1
             WHERE case_id=$1 AND artifact_id=$2`,[caseId.data,artifactId.data]);
           if(manifest.rows.length!==1)throw new TypeError('ASSESSMENT_DERIVATIVE_MANIFEST_MISSING');
-          await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json,manifest.rows[0]!);
+          await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json,manifest.rows[0]!,deps.documents);
           const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
           const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
           if(!Number.isFinite(at.getTime()))throw new TypeError('ASSESSMENT_APPROVAL_CLOCK_INVALID');
@@ -276,7 +322,7 @@ export function createAdminAssessmentFormalRouter(deps:{
     });
     const customerRepo=(client:Parameters<Parameters<typeof withLocalAssessmentCaseAccess>[4]>[0],access:Parameters<Parameters<typeof withLocalAssessmentCaseAccess>[4]>[1])=>
       new AssessmentCustomerDeliveryRepo(client,access,privateStore,{preparation:deps.preparation,workspace:deps.workspace,
-        sources:new AssessmentLocalTextSourceRepo(client,access),verifyDeliveryEvidence:deps.customerDeliveryEvidenceVerifier});
+        sources:originalReader(client,access),verifyDeliveryEvidence:deps.customerDeliveryEvidenceVerifier});
     router.post('/:caseId/customer-candidates',async(req,res)=>{
       if(!requestContext(req,res))return;
       const caseId=uuid.safeParse(req.params.caseId),body=z.object({candidate:customerCandidateSchema,

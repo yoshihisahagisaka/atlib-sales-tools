@@ -102,6 +102,18 @@ export class AssessmentLocalEvidenceRepo implements LocalAssessmentConfirmationR
     if(!Buffer.from(text,'utf8').equals(Buffer.from(bytes)))stop('ASSESSMENT_LOCAL_TEXT_ENCODING_INVALID');
     return {reference:ref,statement:record.statement,original:text};
   }
+  /** Exact immutable accepted document; never an inline/public URL. */
+  async documentForConfirmation(reference:LocalAssessmentReference){
+    this.check('EVIDENCE_CONFIRM');
+    const ref=referenceSchema.parse(reference);
+    await this.lock(ref.id);
+    const record=this.decode(await this.latest(ref.id),ref);
+    if(record.kind!=='OBSERVATION'||record.source.kind!=='DOCUMENT')stop('ASSESSMENT_LOCAL_ORIGINAL_NOT_CONFIRMABLE');
+    const bytes=await this.sources.readOriginal(this.access.case_id,structuredClone(record.source));
+    if(!(bytes instanceof Uint8Array)||bytes.length<5||bytes.length>maxSourceBytes||
+      createHash('sha256').update(bytes).digest('hex')!==record.source.sha256)stop('ASSESSMENT_LOCAL_SOURCE_BYTES_MISMATCH');
+    return Buffer.from(bytes);
+  }
   /** Metadata-only current case list for the existing editor. The review
    * still re-reads original bytes under its own permission and locks. */
   async listCurrent(){

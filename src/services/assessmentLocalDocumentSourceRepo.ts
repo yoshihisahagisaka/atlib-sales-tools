@@ -16,9 +16,9 @@ const inspectionSchema=z.object({sha256:hash,format,decision:z.literal('ACCEPTED
 export type AssessmentDocumentInspection=z.infer<typeof inspectionSchema>;
 /** Independently configured server-side bounded format inspection and malware
  * scanning. Do not accept browser verdicts, header-only tests, arbitrary URLs
- * or production stubs. No scanner implementation is supplied by this lane. */
+ * or production stubs. */
 export interface AssessmentDocumentInspector{
-  inspect(bytes:Uint8Array,format:AssessmentDocumentTarget['format']):Promise<unknown>;
+  inspect(bytes:Uint8Array,format:AssessmentDocumentTarget['format'],location?:AssessmentArtifactLocation):Promise<unknown>;
 }
 const reservationSchema=z.object({caseId:uuid,requestId:uuid,sourceId:uuid,version:z.literal(1),format,
   expectedSha256:hash,expectedSize:z.number().int().min(5).max(32*1024*1024),
@@ -62,6 +62,9 @@ export class AssessmentLocalDocumentSourceRepo implements LocalAssessmentSourceR
     return result.rows[0]!;
   }
   async reserve(requestIdInput:string,formatInput:AssessmentDocumentTarget['format'],bytes:Uint8Array):Promise<AssessmentDocumentReservation>{
+    return (await this.reserveOnce(requestIdInput,formatInput,bytes)).reservation;
+  }
+  async reserveOnce(requestIdInput:string,formatInput:AssessmentDocumentTarget['format'],bytes:Uint8Array){
     assertLocalAssessmentCaseAccess(this.client,this.access,'EVIDENCE_RECORD');
     const requestId=uuid.parse(requestIdInput),f=format.parse(formatInput);validateAssessmentDocumentBytes(bytes,f);
     const copy=Buffer.from(bytes),expectedSha256=digest(copy),expectedSize=copy.length;
@@ -73,14 +76,14 @@ export class AssessmentLocalDocumentSourceRepo implements LocalAssessmentSourceR
       const existing=rowReservation(prior.rows[0]);
       if(existing.format!==f||existing.expectedSha256!==expectedSha256||existing.expectedSize!==expectedSize||
         existing.reservedBy!==this.access.principal_id)stop('ASSESSMENT_DOCUMENT_IDEMPOTENCY_CONFLICT');
-      return existing;
+      return {reservation:existing,created:false};
     }
     const r=reservationSchema.parse({caseId:this.access.case_id,requestId,sourceId:randomUUID(),version:1,format:f,
       expectedSha256,expectedSize,reservedBy:this.access.principal_id});
     await this.client.query(`INSERT INTO public.paid_assessment_document_reservation_v1
       (case_id,request_id,source_id,source_format,expected_sha256,expected_size,reserved_by) VALUES($1,$2,$3,$4,$5,$6,$7)`,
       [r.caseId,r.requestId,r.sourceId,r.format,r.expectedSha256,r.expectedSize,r.reservedBy]);
-    return r;
+    return {reservation:r,created:true};
   }
   async finalize(sourceId:string,locationInput:AssessmentArtifactLocation):Promise<LocalAssessmentSource>{
     assertLocalAssessmentCaseAccess(this.client,this.access,'EVIDENCE_RECORD');
@@ -90,7 +93,7 @@ export class AssessmentLocalDocumentSourceRepo implements LocalAssessmentSourceR
       location.key!==assessmentDocumentKey(target(r))||location.sha256!==r.expectedSha256||location.sizeBytes!==r.expectedSize)
       stop('ASSESSMENT_DOCUMENT_FINALIZATION_MISMATCH');
     const bytes=await this.store.read(target(r),location);checkBytes(r,bytes);
-    const result=inspectionSchema.parse(await this.inspector.inspect(Buffer.from(bytes),r.format));
+    const result=inspectionSchema.parse(await this.inspector.inspect(Buffer.from(bytes),r.format,location));
     if(result.sha256!==r.expectedSha256||result.format!==r.format||Date.parse(result.inspectedAt)>Date.now())
       stop('ASSESSMENT_DOCUMENT_INSPECTION_MISMATCH');
     await this.client.query(`INSERT INTO public.paid_assessment_document_original_v1
@@ -119,4 +122,12 @@ export class AssessmentLocalOriginalReader implements LocalAssessmentSourceReade
   readOriginal(caseId:string,source:LocalAssessmentSource){
     return source.kind==='DOCUMENT'?this.documents.readOriginal(caseId,source):this.text.readOriginal(caseId,source);
   }
+}
+
+/** Optional only in the private document-enabled composition. Every existing
+ * textual route continues to use the original same-client source repository. */
+export type AssessmentDocumentServices={store:AssessmentDocumentStore;inspector:AssessmentDocumentInspector};
+export function assessmentOriginalReader(client:PoolClient,access:LocalAssessmentCaseAccess,documents?:AssessmentDocumentServices):LocalAssessmentSourceReader{
+  const text=new AssessmentLocalTextSourceRepo(client,access);
+  return documents?new AssessmentLocalOriginalReader(text,new AssessmentLocalDocumentSourceRepo(client,access,documents.store,documents.inspector)):text;
 }

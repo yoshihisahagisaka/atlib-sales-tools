@@ -13,13 +13,19 @@ import {createAdminAssessmentBudgetRouter} from './routes/adminAssessmentBudget'
 import {PaidAssessmentPreparationSelectionRepo} from './services/paidAssessmentPreparationSelectionRepo';
 import {AssessmentWorkMasterRepo} from './services/assessmentWorkMasterRepo';
 import {AssessmentWorkspaceDraftRepo} from './services/assessmentWorkspaceDraftRepo';
-import {GcsAssessmentArtifactStore,type AssessmentArtifactStore} from './services/assessmentArtifactStorage';
+import {GcsAssessmentArtifactStore,GcsAssessmentDocumentStore,type AssessmentArtifactStore} from './services/assessmentArtifactStorage';
+
+import type {AssessmentDocumentServices} from './services/assessmentLocalDocumentSourceRepo';
+import {BoundedAssessmentDocumentInspector} from './services/assessmentDocumentInspector';
+import {createAssessmentRemoteScanner} from './services/assessmentSupportTransport';
+import type {AssessmentPdfConverter} from './services/assessmentStandalonePdf';
 
 const workspacePath='/admin/assessment-workspace.html';
 const base='/api/admin/it-management-kaizen';
 const project='msp-zabbix';
 const serviceAccount='sales-tools-assessment-production@msp-zabbix.iam.gserviceaccount.com';
 const artifactBucket='msp-zabbix-assessment-production-deliverables-an1';
+const originalsBucket='msp-zabbix-assessment-production-originals-an1';
 const files=[workspacePath,'/admin/assessment-workspace.css','/admin/assessment-workspace.js','/admin/assessment-formal-panel.js','/css/style.css'] as const;
 function reject():never{throw new Error('ASSESSMENT_PRIVATE_RUNTIME_CONFIG_REJECTED');}
 function exactOrigin(value:string):string{
@@ -42,15 +48,25 @@ export function loadPrivateAssessmentRuntimeConfig(env:NodeJS.ProcessEnv){
      [db.password,staffAuth.jwtSecret,staffAuth.googleClientSecret].some(v=>v.startsWith('change-me')))return reject();
   const port=Number(env.PORT??'8080');
   if(!Number.isInteger(port)||port<1||port>65535)return reject();
-  return {db,origin,staffAuth,port};
+  // Separate opt-in for private Scanner acceptance. No production PDF
+  // composition yet: the prior no-network/read-only boundary is unresolved.
+  const scanKeys=['ASSESSMENT_SCANNER_ORIGIN','ASSESSMENT_SCANNER_IMAGE_DIGEST','ASSESSMENT_SCANNER_SIGNATURE_SHA256'] as const;
+  let scanner:{origin:string;imageDigest:string;signatureVersion:string}|undefined;
+  if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE==='PRIVATE_SCANNER_ACCEPTANCE'){
+    scanner={origin:required(scanKeys[0]),imageDigest:required(scanKeys[1]),signatureVersion:required(scanKeys[2])};
+    if(!/^sha256:[0-9a-f]{64}$/.test(scanner.imageDigest)||! /^[0-9a-f]{64}$/.test(scanner.signatureVersion))return reject();
+  }else if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE!==undefined||scanKeys.some(k=>env[k]!==undefined))return reject();
+  if(['ASSESSMENT_PDF_ORIGIN','ASSESSMENT_PDF_IMAGE_DIGEST','ASSESSMENT_PDF_FONT_MANIFEST_SHA256','ASSESSMENT_PDF_VERSION'].some(k=>env[k]!==undefined))return reject();
+  return {db,origin,staffAuth,port,scanner};
 }
 type StaffConfig=ReturnType<typeof loadPrivateAssessmentRuntimeConfig>['staffAuth'];
 
 /** Internal acceptance only. No legacy pool, router, static directory, SMTP,
- * migration runner, Scanner, converter or customer-release verifier. */
+ * migration runner or customer-release verifier. Scanner and converter ports
+ * are optional and the production converter binding is deliberately absent. */
 export function createPrivateAssessmentApp(deps:{
   pool:Pool;origin:string;staffAuth:StaffConfig;artifacts:AssessmentArtifactStore;
-  publicRoot?:string;
+  publicRoot?:string;documents?:AssessmentDocumentServices;converter?:AssessmentPdfConverter;
 }){
   const origin=exactOrigin(deps.origin);
   const app=express();
@@ -88,7 +104,7 @@ export function createPrivateAssessmentApp(deps:{
   app.use(base+'/workspace',createAdminAssessmentAuthorizedWorkspaceRouter(deps.pool,origin));
   app.use(base+'/formal',createAdminAssessmentFormalRouter({pool:deps.pool,preparation,workspace,
     expectedOrigin:origin,enableLocalTextEvidence:true,enableStandaloneReview:true,
-    standaloneArtifactStore:deps.artifacts,enableCustomerRelease:false}));
+    standaloneArtifactStore:deps.artifacts,documents:deps.documents,standalonePdfConverter:deps.converter,enableCustomerRelease:false}));
   // Pure calculation; do not mount any persisted budget or master write APIs.
   const budget=createAdminAssessmentBudgetRouter();
   app.use(base+'/work-budget',(req,res,next)=>{
@@ -125,11 +141,18 @@ async function start(){
   const pool=createAssessmentPool(config.db);
   pool.on('error',()=>{console.error('ASSESSMENT_POOL_ERROR');});
   const tokenSchema=z.object({access_token:z.string().min(1),token_type:z.literal('Bearer'),expires_in:z.number().positive()});
-  const artifacts=new GcsAssessmentArtifactStore(artifactBucket,async()=>{
+  const storageToken=async()=>{
     const token=tokenSchema.parse(JSON.parse(await metadata('instance/service-accounts/default/token')));
     return token.access_token;
-  });
-  const app=createPrivateAssessmentApp({pool,origin:config.origin,staffAuth:config.staffAuth,artifacts});
+  };
+  const artifacts=new GcsAssessmentArtifactStore(artifactBucket,storageToken);
+  const documents=config.scanner?{
+    store:new GcsAssessmentDocumentStore(originalsBucket,storageToken),
+    inspector:new BoundedAssessmentDocumentInspector(createAssessmentRemoteScanner({...config.scanner,bucket:originalsBucket,
+      token:audience=>metadata('instance/service-accounts/default/identity?audience='+encodeURIComponent(audience)+'&format=full')
+    }),'ASSESSMENT_CLAMAV_V1')
+  }:undefined;
+  const app=createPrivateAssessmentApp({pool,origin:config.origin,staffAuth:config.staffAuth,artifacts,documents});
   app.listen(config.port,'0.0.0.0',()=>console.info('ASSESSMENT_PRIVATE_RUNTIME_READY'));
 }
 if(require.main===module)void start().catch(()=>{console.error('ASSESSMENT_PRIVATE_RUNTIME_START_REJECTED');process.exitCode=1;});

@@ -68,15 +68,61 @@
    if(!payload.text.trim())throw Error('原文を入力してください。');
    await send('/evidence/text',payload);await refresh();
   })));
+  if(current.documentEvidenceEnabled){
+   const box=section(evidenceBox,'提供資料（PDF / XLSX）');
+   const file=el('input');file.type='file';file.accept='.pdf,.xlsx';box.append(file);
+   const note=el('p','32 MiBまで。検査に合格した原本だけを記録できます。');box.append(note);
+   let source=null,uploading=false;
+   const content=text(box,'確認対象の内容');
+   const record=button('資料の観察を記録',guarded(async()=>{
+    exact();if(editorDirty||!source)throw Error('保存済みの検査済み資料が必要です。');
+    const payload={source,statement:required(content,'確認対象'),kind:'OBSERVATION'};
+    record.disabled=true;
+    try{await send('/evidence/document/record',payload);await refresh();}
+    catch(e){status.textContent='記録結果を確認してください。再送せず一覧を再読込してください。';throw e;}
+   }));record.disabled=true;
+   file.addEventListener('change',()=>{source=null;record.disabled=true;});
+   const upload=button('資料を登録・検査',guarded(async()=>{
+    exact();if(editorDirty||uploading)throw Error('先に審査入力を保存または破棄してください。');
+    const selected=file.files?.[0];
+    if(!selected||selected.size<5||selected.size>32*1024*1024)throw Error('PDFまたはXLSX（32 MiBまで）を選択してください。');
+    const fmt=/\.pdf$/i.test(selected.name)?'PDF':/\.xlsx$/i.test(selected.name)?'XLSX':null;
+    if(!fmt)throw Error('対応していない形式です。');
+    uploading=true;upload.disabled=true;file.disabled=true;record.disabled=true;source=null;
+    try{
+     const hex=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await selected.arrayBuffer()))).map(x=>x.toString(16).padStart(2,'0')).join('');
+     const key='assessment-document:'+caseId+':'+fmt+':'+hex;
+     let requestId=sessionStorage.getItem(key);if(!requestId){requestId=crypto.randomUUID();sessionStorage.setItem(key,requestId);}
+     const response=await fetch(endpoint+'/evidence/document/upload',{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/octet-stream','X-Assessment-Formal':'1','X-Assessment-Request-Id':requestId,'X-Assessment-Document-Format':fmt},body:selected});
+     if(!response.ok)throw Error('資料登録の結果を確認してください。');
+     const result=await response.json();
+     if(result.status!=='FINALIZED'||result.source?.sha256!==hex){note.textContent='結果確認が必要です。再アップロードは行いません。';return;}
+     source=result.source;record.disabled=false;note.textContent='検査済み原本を登録しました。対象内容を記録してください。';
+    }finally{uploading=false;upload.disabled=false;file.disabled=false;}
+   }));
+   box.append(upload,record);
+  }
   for(const e of current.evidence){
    const row=section(evidenceBox,e.kind==='FACT'?'確認済み事実':e.kind==='EVIDENCE'?'確認済み根拠':e.kind==='UNKNOWN'?'未確認':'観察記録');
    row.append(el('p',e.statement));
    if(e.kind==='OBSERVATION'){
     const originalBox=el('div'),confirmActions=el('div');confirmActions.className='work-actions';confirmActions.hidden=true;
     row.append(button('原文を確認',guarded(async()=>{
-     exact();const data=await send('/evidence/original',{reference:e.reference});
-     if(data.result.statement!==e.statement)throw Error('確認対象が変更されました。再読込してください。');
-     const original=el('p',data.result.original);original.style.whiteSpace='pre-wrap';originalBox.replaceChildren(original);confirmActions.hidden=false;
+     exact();
+     if(e.sourceKind==='DOCUMENT'){
+      const response=await send('/evidence/document/original',{reference:e.reference},true);
+      const ext=response.headers.get('X-Assessment-Original-Format');
+      if(!['pdf','xlsx'].includes(ext))throw Error('原本形式を確認できません。');
+      const url=URL.createObjectURL(await response.blob()),link=el('a');link.href=url;link.download='assessment-original.'+ext;
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      originalBox.replaceChildren(el('p','取得した原本と対象内容を照合してください。'));
+     }else{
+      const data=await send('/evidence/original',{reference:e.reference});
+      if(data.result.statement!==e.statement)throw Error('確認対象が変更されました。再読込してください。');
+      const original=el('p',data.result.original);original.style.whiteSpace='pre-wrap';originalBox.replaceChildren(original);
+     }
+     confirmActions.hidden=false;
      status.textContent='原文と確認対象を照合してください。';
     })),originalBox,confirmActions);
     for(const [value,label] of [['FACT','事実として確認'],['EVIDENCE','根拠として確認']]){
