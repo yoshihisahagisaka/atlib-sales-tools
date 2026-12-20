@@ -22,6 +22,17 @@ export function loadAssessmentDatabaseConfig(env:NodeJS.ProcessEnv=process.env):
     user,password:required('ASSESSMENT_DB_PASSWORD'),socketPath};
 }
 
+/** Production composition must opt into this exact Cloud SQL identity. */
+export function loadProductionAssessmentDatabaseConfig(env:NodeJS.ProcessEnv=process.env):AssessmentDatabaseConfig{
+  const socket='/cloudsql/msp-zabbix:asia-northeast1:msp-customer-portal-db';
+  if(env.ASSESSMENT_DB_SOCKET_PATH!==socket||env.ASSESSMENT_DB_NAME!=='sales_tools'||
+    env.ASSESSMENT_DB_USER!=='sales_tools_assessment_login'||env.ASSESSMENT_DB_PORT!=='5432'||
+    env.ASSESSMENT_DB_HOST!==undefined||
+    ['DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','DATABASE_URL','PGHOST','PGPORT','PGDATABASE','PGUSER','PGPASSWORD','PGSERVICE','PGSERVICEFILE','PGOPTIONS'].some(k=>env[k]!==undefined))
+    throw new TypeError('ASSESSMENT_PRODUCTION_DATABASE_CONFIG_INVALID');
+  return loadAssessmentDatabaseConfig(env);
+}
+
 /** Candidate-only dedicated Assessment connection boundary.
  * It deliberately has no fallback to the legacy Sales Tools credentials and
  * does not alter the existing shared pool. Mount only after the P2 role,

@@ -11,7 +11,7 @@ import {createAssessmentModelCase} from '../fixtures/assessmentModelCase';
 const actor='isolated-assessment-fixture@example.test';
 /** Synthetic seed only; actual repo creation/read and existing delivered-report
  * fixture precedent from E4. Never call against shared or production DB. */
-export async function seedRealAssessmentSource(owner:Pool,subject:string,permissions:readonly string[]){
+export async function seedRealAssessmentPreparation(owner:Pool){
  const db=await owner.query<{name:string}>('SELECT current_database() AS name');
  if(!/^assessment_(?:test|acceptance|isolated)_[a-z0-9_]+$/.test(db.rows[0]?.name??''))throw Error('DISPOSABLE_ASSESSMENT_DATABASE_REQUIRED');
  const model=createAssessmentModelCase();
@@ -33,13 +33,20 @@ export async function seedRealAssessmentSource(owner:Pool,subject:string,permiss
  const preparation=new PaidAssessmentPreparationSelectionRepo(owner);
  const selected=(await preparation.save(kase.id,actor,model.selection)).view;
  if(!selected.saved||!selected.preparation)throw Error('REAL_PREPARATION_FIXTURE_FAILED');
+ return {model,caseId:kase.id,reportId,handoff,selected,context,actor};
+}
+export async function seedRealAssessmentSource(owner:Pool,subject:string,permissions:readonly string[]){
+ const seed=await seedRealAssessmentPreparation(owner);
+ const {model,caseId,selected,actor}=seed;
+ const preparation=new PaidAssessmentPreparationSelectionRepo(owner);
+ if(!selected.saved)throw Error('REAL_PREPARATION_FIXTURE_FAILED');
  const workspace=new AssessmentWorkspaceDraftRepo(preparation,{list:async()=>[]});
- const saved=await workspace.save(kase.id,actor,{selectionId:selected.saved.id,selectionVersion:selected.saved.version,expectedVersion:0,draft:model.snapshot.draft});
+ const saved=await workspace.save(caseId,actor,{selectionId:selected.saved.id,selectionVersion:selected.saved.version,expectedVersion:0,draft:model.snapshot.draft});
  const principalId=randomUUID();
  await owner.query(`INSERT INTO public.paid_assessment_case_binding_v1(case_id,revision,active,approved_by,approved_at)
-  VALUES($1,1,true,$2,clock_timestamp())`,[kase.id,actor]);
+  VALUES($1,1,true,$2,clock_timestamp())`,[caseId,actor]);
  await owner.query(`INSERT INTO public.paid_assessment_case_assignment_v1(case_id,principal_id,issuer,subject,permissions,effective_from,approved_by,approved_at)
   VALUES($1,$2,'https://accounts.google.com',$3,$4::text[],clock_timestamp()-interval '1 minute',$5,clock_timestamp())`,
-  [kase.id,principalId,subject,[...permissions],actor]);
- return {model,caseId:kase.id,reportId,handoff,selected,saved,principalId,context,actor};
+  [caseId,principalId,subject,[...permissions],actor]);
+ return {...seed,saved,principalId};
 }

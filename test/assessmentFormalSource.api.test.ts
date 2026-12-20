@@ -80,3 +80,32 @@ test('formal source does not accept a forged, escaped or wrong-operation capabil
   await assert.rejects(workspaceReader.readAuthorizedSnapshot({} as PoolClient,forged),/OPERATION_ACCESS_DENIED/);
   assert.equal(io,0);
 });
+
+test('customer release routes are absent unless explicitly enabled with a verifier',async()=>{
+  let io=0;
+  const pool={connect:async()=>{io++;throw Error('unexpected DB');}};
+  const preparation={readAuthorizedLatest:async()=>view};
+  const reader={readAuthorizedSnapshot:async()=>({view,workspace})};
+  const store={create:async()=>{throw Error('unexpected write');},read:async()=>{throw Error('unexpected read');}};
+  const verifier=async()=>{throw Error('unexpected verifier');};
+  const app=express();app.use(express.json());
+  for(const [path,enableCustomerRelease,customerDeliveryEvidenceVerifier] of [
+    ['/default',undefined,undefined],['/no-verifier',true,undefined],['/disabled',false,verifier],['/enabled',true,verifier],
+  ] as const){
+    app.use(path,createAdminAssessmentFormalRouter({pool,preparation,workspace:reader,expectedOrigin:'https://staff.example.test',
+      enableStandaloneReview:true,standaloneArtifactStore:store,enableCustomerRelease,customerDeliveryEvidenceVerifier}));
+  }
+  const server=app.listen(0,'127.0.0.1');
+  try{
+    if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
+    const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+    for(const path of ['/default','/no-verifier','/disabled','/enabled']){
+      for(const command of ['authorize-release','delivery-outcome']){
+        const result=await fetch(base+path+'/'+caseId+'/customer-candidates/'+selectionId+'/'+command,{
+          method:'POST',headers:{'Content-Type':'application/json',Origin:'https://staff.example.test','X-Assessment-Formal':'1'},body:'{}'});
+        assert.equal(result.status,path==='/enabled'?400:404);
+      }
+    }
+    assert.equal(io,0);
+  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});
