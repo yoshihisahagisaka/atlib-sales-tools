@@ -1,0 +1,15 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --platform=linux/amd64
+      - --build-arg=SOURCE_REVISION=${_SOURCE_REVISION}
+      - --target=runtime
+      - -f
+      - release/sales-tools-secure-guard-link/Dockerfile.staff-security
+      - -t
+      - asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools:staff-security-sg-shadow-20261220
+      - .
+images:
+  - asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools:staff-security-sg-shadow-20261220
+timeout: 1800s
