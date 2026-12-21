@@ -13,23 +13,26 @@ RUN set -eu; \
       --output /tmp/clamav-1.4.7.deb \
       https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.4.7/clamav-1.4.7.linux.x86_64.deb; \
     printf '%s  %s\n' "$CLAMAV_DEB_SHA256" /tmp/clamav-1.4.7.deb | sha256sum -c -; \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/clamav-1.4.7.deb; \
-    ldconfig; \
     getent group clamav >/dev/null || groupadd --system clamav; \
     id -u clamav >/dev/null 2>&1 || useradd --system --gid clamav --home-dir /var/lib/clamav --no-create-home --shell /usr/sbin/nologin clamav; \
     test "$(id -u clamav)" -ne 0; test "$(id -gn clamav)" = clamav; \
     install -d -o clamav -g clamav -m 0750 /var/lib/clamav; \
     install -d -m 0755 /opt/assessment-signatures; \
+    install -d -o root -g root -m 0755 /usr/local/etc; \
     printf '%s\n' 'DatabaseMirror database.clamav.net' 'DatabaseOwner clamav' \
-      'DatabaseDirectory /var/lib/clamav' > /tmp/assessment-freshclam.conf; \
-    chmod 0644 /tmp/assessment-freshclam.conf; \
-    freshclam_version="$(/usr/local/bin/freshclam --version)"; \
+      'DatabaseDirectory /var/lib/clamav' > /usr/local/etc/freshclam.conf; \
+    chown root:root /usr/local/etc/freshclam.conf; chmod 0644 /usr/local/etc/freshclam.conf; \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/clamav-1.4.7.deb; \
+    ldconfig; \
+    test "$(cat /usr/local/etc/freshclam.conf)" = "$(printf '%s\n' 'DatabaseMirror database.clamav.net' 'DatabaseOwner clamav' 'DatabaseDirectory /var/lib/clamav')"; \
+    freshclam_version="$(/usr/local/bin/freshclam --config-file=/usr/local/etc/freshclam.conf --version)"; \
     case "$freshclam_version" in 'ClamAV 1.4.7'|'ClamAV 1.4.7/'*) ;; *) exit 1;; esac; \
     test ! -e /usr/bin/clamscan; test ! -L /usr/bin/clamscan; \
     ln -s /usr/local/bin/clamscan /usr/bin/clamscan; \
     test "$(readlink -f /usr/bin/clamscan)" = /usr/local/bin/clamscan; \
     CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
-      /usr/local/bin/freshclam --config-file=/tmp/assessment-freshclam.conf --datadir=/var/lib/clamav; \
+      /usr/local/bin/freshclam --config-file=/usr/local/etc/freshclam.conf --datadir=/var/lib/clamav; \
     for prefix in main daily bytecode; do \
       set -- /var/lib/clamav/$prefix.cvd /var/lib/clamav/$prefix.cld; \
       n=0; for f in "$@"; do if [ -f "$f" ]; then test -s "$f"; cp "$f" /opt/assessment-signatures/; n=$((n+1)); fi; done; \
@@ -40,7 +43,8 @@ RUN set -eu; \
     chown root:root /opt/assessment-signatures /opt/assessment-signatures/*; \
     chmod 0444 /opt/assessment-signatures/*; \
     chmod 0555 /opt/assessment-signatures; \
-    rm -f /tmp/clamav-1.4.7.deb /tmp/assessment-freshclam.conf; \
+    chown root:root /usr/local/etc/freshclam.conf; chmod 0444 /usr/local/etc/freshclam.conf; \
+    rm -f /tmp/clamav-1.4.7.deb; \
     apt-get purge -y --auto-remove curl; \
     rm -rf /var/lib/apt/lists/* /var/lib/clamav/*
 WORKDIR /app
