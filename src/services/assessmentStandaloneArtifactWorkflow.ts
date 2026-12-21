@@ -15,12 +15,13 @@ import {buildStandaloneGeneratedArtifact} from './assessmentStandaloneArtifactBi
 import type {AssessmentArtifactStore} from './assessmentArtifactStorage';
 import {renderPaidAssessmentWordDraft} from './paidAssessmentWordDraft';
 import {renderPaidAssessmentExecutiveSlidesDraft} from './paidAssessmentExecutiveSlidesDraft';
-import {approvedDocxLineage,buildEvidenceBookProjection,renderEvidenceBookDocx,convertAssessmentPdf,assessmentPdfLineageSchema,
-  pdfSourceCommandSchema,evidenceBookSelectionSchema,type AssessmentPdfConverter,type AssessmentPdfLineage} from './assessmentStandalonePdf';
+import {approvedDocxLineage,buildEvidenceBookProjection,renderEvidenceBookDocx,convertAssessmentPdf,
+  pdfSourceCommandSchema,evidenceBookSelectionSchema,storedAssessmentPdfLineageSchema,type AssessmentPdfConverter,type StoredAssessmentPdfLineage} from './assessmentStandalonePdf';
 import {AssessmentLocalEvidenceRepo} from './assessmentLocalEvidenceRepo';
 import {buildCustomerDisclosure,customerDisclosureSelectionSchema,type CustomerDisclosureProjection} from '../domain/paidAssessmentCustomerDisclosure';
 import {renderPaidAssessmentCustomerWordCandidate} from './paidAssessmentWordDraft';
 import {buildCustomerEvidenceBookProjection,renderCustomerEvidenceBookDocx} from './assessmentStandalonePdf';
+import {renderCustomerAssessmentHtml,renderApprovedCustomerReportCandidate,customerReportHtmlSha256,type AssessmentCustomerPdfRenderer} from './assessmentCustomerHtmlPdf';
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[0-9a-f]{64}$/);
 const common={requestId:uuid,reviewId:uuid,reviewPayloadHash:hash};
@@ -34,12 +35,14 @@ export const customerGenerateCommandSchema=z.discriminatedUnion('format',[
  z.object({...common,purpose:z.literal('CUSTOMER_CANDIDATE'),format:z.literal('PDF'),source:pdfSourceCommandSchema,disclosure:customerDisclosureSelectionSchema}).strict(),
  z.object({...common,purpose:z.literal('CUSTOMER_CANDIDATE'),format:z.literal('EVIDENCE_BOOK'),disclosure:customerDisclosureSelectionSchema}).strict(),
 ]);
-export const standaloneGenerateCommandSchema=z.union([internalGenerateCommandSchema,customerGenerateCommandSchema]);
+export const customerPdfReportCommandSchema=z.object({...common,format:z.literal('PDF'),
+ purpose:z.literal('CUSTOMER_CANDIDATE'),mode:z.literal('CUSTOMER_REPORT'),disclosure:customerDisclosureSelectionSchema}).strict();
+export const standaloneGenerateCommandSchema=z.union([internalGenerateCommandSchema,customerGenerateCommandSchema,customerPdfReportCommandSchema]);
 type Command=z.infer<typeof standaloneGenerateCommandSchema>;
 type Manifest={reservation_id:string;artifact_id:string;review_id:string;review_payload_hash:string;artifact_json:unknown;author_id:string;
  format:Command['format'];purpose:'INTERNAL'|'CUSTOMER_CANDIDATE';disclosure_hash:string|null;disclosure_json:unknown;derivation_json:unknown};
 type Dependencies={pool:Pick<Pool,'connect'>;preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>;
-  workspace:Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedSnapshot'>;store:AssessmentArtifactStore;converter?:AssessmentPdfConverter;documents?:AssessmentDocumentServices};
+  workspace:Pick<AssessmentWorkspaceDraftRepo,'readAuthorizedSnapshot'>;store:AssessmentArtifactStore;converter?:AssessmentPdfConverter;customerPdfRenderer?:AssessmentCustomerPdfRenderer;documents?:AssessmentDocumentServices};
 function stop(code:string):never{throw new TypeError(code);}
 function reviews(deps:Dependencies,client:PoolClient,access:LocalAssessmentCaseAccess){
   return new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,assessmentOriginalReader(client,access,deps.documents));
@@ -57,10 +60,16 @@ function matches(row:Manifest,cmd:Command,actor:string){
   if(row.purpose!==(customer?'CUSTOMER_CANDIDATE':'INTERNAL')||(!customer&&row.disclosure_hash!==null))stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
   if(contentHash(row.disclosure_json??null)!==contentHash(customer?cmd.disclosure:null))stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
   if(cmd.format==='PDF'||cmd.format==='EVIDENCE_BOOK'){
-    const lineage=assessmentPdfLineageSchema.parse(row.derivation_json);
+    const lineage=storedAssessmentPdfLineageSchema.parse(row.derivation_json);
     if(lineage.format!==cmd.format)stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
-    if(cmd.format==='PDF'&&(lineage.format!=='PDF'||lineage.sourceArtifactId!==cmd.source.artifactId||lineage.sourceVersion!==cmd.source.version||lineage.sourceSha256!==cmd.source.sha256))
-      stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+    if(cmd.format==='PDF'){
+      if(lineage.format!=='PDF')stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+      if('mode' in cmd){
+        if(!('source' in lineage)||lineage.source!=='CUSTOMER_REPORT'||lineage.reviewPayloadHash!==cmd.reviewPayloadHash||
+          lineage.disclosureHash!==row.disclosure_hash)stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+      }else if(!('sourceArtifactId' in lineage)||lineage.sourceArtifactId!==cmd.source.artifactId||
+        lineage.sourceVersion!==cmd.source.version||lineage.sourceSha256!==cmd.source.sha256)stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+    }
     if(cmd.format==='EVIDENCE_BOOK'&&'references' in cmd&&(lineage.format!=='EVIDENCE_BOOK'||contentHash(lineage.references)!==contentHash(cmd.references)))
       stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
   }else if(row.derivation_json!=null)stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY');
@@ -106,9 +115,15 @@ export async function assertStandaloneDerivativeCurrent(client:PoolClient,access
  if(artifact.format!=='PDF'&&artifact.format!=='EVIDENCE_BOOK'){
    if(lineageInput!=null)stop('ASSESSMENT_DERIVATIVE_UNEXPECTED');return;
  }
- const lineage=assessmentPdfLineageSchema.parse(lineageInput);
+ const lineage=storedAssessmentPdfLineageSchema.parse(lineageInput);
  if(lineage.format!==artifact.format||lineage.outputSha256!==artifact.artifactSha256)stop('ASSESSMENT_DERIVATIVE_OUTPUT_MISMATCH');
  if(lineage.format==='PDF'){
+   if('source' in lineage){
+     if(!disclosure||lineage.reviewPayloadHash!==review.payloadHash||lineage.disclosureHash!==disclosure.disclosureHash||
+       lineage.sourceSha256!==customerReportHtmlSha256(renderCustomerAssessmentHtml(review.assessment,review.layout,disclosure)))
+       stop('ASSESSMENT_CUSTOMER_PDF_SOURCE_CHANGED');
+     return;
+   }
    const parent=await new AssessmentStoredArtifactRepo(client,access,store).approvedDocxForDerivative(lineage.sourceArtifactId,review.reviewId,review.payloadHash);
    const now=approvedDocxLineage(parent,{artifactId:lineage.sourceArtifactId,version:lineage.sourceVersion,sha256:lineage.sourceSha256},review);
    const expected={...now,converter:lineage.converter,outputSha256:lineage.outputSha256};
@@ -138,20 +153,31 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
   const existing=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_RESERVE',async(client,access)=>{
     const old=await find(client,caseId,cmd.requestId);if(!old)return null;
     matches(old,cmd,access.principal_id);
-    if('purpose' in cmd){
-      const review=await reviews(deps,client,access).readForArtifact({id:cmd.reviewId,payloadHash:cmd.reviewPayloadHash});
-      const disclosure=await customerDisclosureFor(client,access,review,cmd,deps.documents);
-      if(!disclosure||old.disclosure_hash!==disclosure.disclosureHash)stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
-    }
     return {row:old,status:await discoverStatus(client,old.reservation_id)};
   });
-  if(existing)return response(existing.row.reservation_id,existing.row.artifact_id,existing.status);
-  if((cmd.format==='PDF'||cmd.format==='EVIDENCE_BOOK')&&!deps.converter)stop('ASSESSMENT_PDF_CONVERTER_UNAVAILABLE');
+  if(existing){
+    // Review resolution is not permitted under DELIVERABLE_RESERVE.
+    // Reuse the existing GENERATE operation when replaying customer commands.
+    if('purpose' in cmd)await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_GENERATE',async(client,access)=>{
+      const review=await reviews(deps,client,access).readForArtifact({id:cmd.reviewId,payloadHash:cmd.reviewPayloadHash});
+      const disclosure=await customerDisclosureFor(client,access,review,cmd,deps.documents);
+      if(!disclosure||existing.row.disclosure_hash!==disclosure.disclosureHash||existing.row.author_id!==access.principal_id)
+        stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+    });
+    return response(existing.row.reservation_id,existing.row.artifact_id,existing.status);
+  }
+  if('mode' in cmd){if(!deps.customerPdfRenderer)stop('ASSESSMENT_CUSTOMER_PDF_RENDERER_UNAVAILABLE');}
+  else if((cmd.format==='PDF'||cmd.format==='EVIDENCE_BOOK')&&!deps.converter)stop('ASSESSMENT_PDF_CONVERTER_UNAVAILABLE');
   const prepared=await withLocalAssessmentCaseAccess(deps.pool,caseId,identity,'DELIVERABLE_GENERATE',async(client,access)=>{
     const review=await reviews(deps,client,access).readForArtifact({id:cmd.reviewId,payloadHash:cmd.reviewPayloadHash});
     const disclosure=await customerDisclosureFor(client,access,review,cmd,deps.documents);
     const common={review,author:access.principal_id,disclosure};
     if(cmd.format==='PDF'){
+      if('mode' in cmd){
+        if(!disclosure)stop('ASSESSMENT_CUSTOMER_DISCLOSURE_REQUIRED');
+        const html=renderCustomerAssessmentHtml(review.assessment,review.layout,disclosure);
+        return {...common,kind:'CUSTOMER_REPORT' as const,html,disclosure};
+      }
       const source=await new AssessmentStoredArtifactRepo(client,access,deps.store).approvedDocxForDerivative(cmd.source.artifactId,review.reviewId,review.payloadHash);
       if(disclosure)await assertCustomerParent(client,caseId,cmd.source.artifactId,review.payloadHash,disclosure.disclosureHash);
       return {...common,kind:'PDF' as const,bytes:Buffer.from(source.bytes),source:approvedDocxLineage(source,cmd.source,review)};
@@ -171,11 +197,17 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
   });
   // Slow conversion outside the database transaction. Exact sources are
   // revalidated under the current case authority before upload/finalization.
-  let derivation:AssessmentPdfLineage|null=null,outputBytes=Buffer.from(prepared.bytes);
-  if(prepared.kind!=='OFFICE'){
+  let derivation:StoredAssessmentPdfLineage|null=null,outputBytes:Buffer;
+  if(prepared.kind==='CUSTOMER_REPORT'){
+    const rendered=await renderApprovedCustomerReportCandidate(deps.customerPdfRenderer,prepared.html);
+    outputBytes=rendered.bytes;
+    derivation=storedAssessmentPdfLineageSchema.parse({format:'PDF',source:'CUSTOMER_REPORT',reviewPayloadHash:prepared.review.payloadHash,
+      disclosureHash:prepared.disclosure.disclosureHash,sourceSha256:rendered.sourceSha256,renderer:'HTML_PLAYWRIGHT_V1',outputSha256:rendered.outputSha256});
+  }else if(prepared.kind==='OFFICE')outputBytes=Buffer.from(prepared.bytes);
+  else{
     const converted=await convertAssessmentPdf(deps.converter,prepared.bytes);
     outputBytes=Buffer.from(converted.bytes);
-    derivation=assessmentPdfLineageSchema.parse(prepared.kind==='PDF'?
+    derivation=storedAssessmentPdfLineageSchema.parse(prepared.kind==='PDF'?
       {...prepared.source,converter:converted.converter,outputSha256:converted.outputSha256}:
       {format:'EVIDENCE_BOOK',references:prepared.kind==='CUSTOMER_EVIDENCE_BOOK'&&'disclosure' in cmd?cmd.disclosure.map(x=>x.reference):
         prepared.kind==='EVIDENCE_BOOK'?prepared.projection.references:stop('ASSESSMENT_GENERATION_COMMAND_INTEGRITY'),
@@ -189,7 +221,11 @@ export async function generateStandaloneAssessmentArtifact(deps:Dependencies,cas
     await client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-standalone-generation:' || $1::uuid::text,0))",[caseId]);
     if(access.principal_id!==generated.author)stop('ASSESSMENT_GENERATION_ACTOR_CHANGED');
     const old=await find(client,caseId,cmd.requestId);
-    if(old){matches(old,cmd,access.principal_id);return {kind:'EXISTING' as const,row:old,status:await discoverStatus(client,old.reservation_id)};}
+    if(old){
+      matches(old,cmd,access.principal_id);
+      if(old.disclosure_hash!==(generated.disclosure?.disclosureHash??null))stop('ASSESSMENT_GENERATION_REQUEST_CONFLICT');
+      return {kind:'EXISTING' as const,row:old,status:await discoverStatus(client,old.reservation_id)};
+    }
     const versions=await client.query<{version:number}>(`SELECT COALESCE(MAX(artifact_version),0)+1 AS version
       FROM public.paid_assessment_deliverable_reservation_v1 WHERE case_id=$1 AND format=$2`,[caseId,cmd.format]);
     const version=z.number().int().positive().max(2147483647).parse(versions.rows[0]?.version);

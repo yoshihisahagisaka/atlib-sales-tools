@@ -1,4 +1,5 @@
 import {Router,raw, type Request,type Response} from 'express';
+import {createHash} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import type {} from '../middleware/staffAuth';
@@ -18,8 +19,9 @@ import {renderPaidAssessmentExecutiveSlidesDraft} from '../services/paidAssessme
 import {AssessmentStoredArtifactRepo} from '../services/assessmentStoredArtifactRepo';
 import {buildStandaloneReviewAuthority} from '../services/assessmentStandaloneArtifactBinding';
 import type {AssessmentArtifactStore} from '../services/assessmentArtifactStorage';
-import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema,assertStandaloneDerivativeCurrent} from '../services/assessmentStandaloneArtifactWorkflow';
-import type {AssessmentPdfConverter} from '../services/assessmentStandalonePdf';
+import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema,customerPdfReportCommandSchema,assertStandaloneDerivativeCurrent} from '../services/assessmentStandaloneArtifactWorkflow';
+import {CUSTOMER_PDF_APPROVAL_REASON,customerPdfReportLineageSchema,type AssessmentPdfConverter} from '../services/assessmentStandalonePdf';
+import type {AssessmentCustomerPdfRenderer} from '../services/assessmentCustomerHtmlPdf';
 import {AssessmentCustomerDeliveryRepo,type CustomerDeliveryEvidenceVerifier} from '../services/assessmentCustomerDeliveryRepo';
 import {customerApprovalSchema,customerCandidateSchema,customerDeliveryOutcomeCommandSchema,customerReleaseCommandSchema} from '../domain/paidAssessmentCustomerDelivery';
 import {customerDisclosureSelectionSchema} from '../domain/paidAssessmentCustomerDisclosure';
@@ -58,13 +60,15 @@ export function createAdminAssessmentFormalRouter(deps:{
   standaloneArtifactStore?:AssessmentArtifactStore;
   /** Explicit isolated converter only. PDF commands deny if unavailable. */
   standalonePdfConverter?:AssessmentPdfConverter;
-  /** Customer release requires explicit composition approval and a production evidence adapter. */
+  customerPdfRenderer?:AssessmentCustomerPdfRenderer;
+  /** Approved-PDF download is opt-in. Legacy delivery routes additionally require their verifier. */
   enableCustomerRelease?:boolean;
   customerDeliveryEvidenceVerifier?:CustomerDeliveryEvidenceVerifier;
   documents?:AssessmentDocumentServices;
 }){
   const expectedOrigin=new URL(deps.expectedOrigin).origin;
   const router=Router();
+  const customerPdfEnabled=deps.enableCustomerRelease===true&&!!deps.customerPdfRenderer&&!!deps.standaloneArtifactStore;
   router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
 
   function reply(res:Response,error:unknown){
@@ -121,7 +125,7 @@ export function createAdminAssessmentFormalRouter(deps:{
           return {kind:'FORMAL_CURRENT_SOURCE',customerReleaseAllowed:false as const,
             source:{...body.data,workspaceHash:current.workspaceHash},preparation:current.view.preparation,
             workspace:current.workspace.snapshot,customerLabel:current.view.customerLabel??null,evidence,review,
-            pdfCandidateEnabled:!!deps.standalonePdfConverter&&!!deps.standaloneArtifactStore,...(deps.documents&&deps.enableLocalTextEvidence===true?{documentEvidenceEnabled:true}:{})};
+            pdfCandidateEnabled:!!deps.standalonePdfConverter&&!!deps.standaloneArtifactStore,customerPdfEnabled,...(deps.documents&&deps.enableLocalTextEvidence===true?{documentEvidenceEnabled:true}:{})};
         });
         res.json(result);
       }catch(error){reply(res,error);}
@@ -244,10 +248,28 @@ export function createAdminAssessmentFormalRouter(deps:{
     router.post('/:caseId/artifacts/generate',async(req,res)=>{
       if(!requestContext(req,res))return;
       const caseId=uuid.safeParse(req.params.caseId),body=standaloneGenerateCommandSchema.safeParse(req.body);
-      if(!caseId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_GENERATION_COMMAND'});return;}
+      const direct=customerPdfReportCommandSchema.omit({disclosure:true}).safeParse(req.body);
+      if(!caseId.success||(!direct.success&&(!body.success||'mode' in body.data))){res.status(400).json({error:'INVALID_STANDALONE_GENERATION_COMMAND'});return;}
+      if(direct.success&&!customerPdfEnabled){res.status(404).json({error:'NOT_FOUND'});return;}
+      if(customerPdfEnabled&&!direct.success&&body.success&&'purpose' in body.data){res.status(404).json({error:'NOT_FOUND'});return;}
       try{
-        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore,converter:deps.standalonePdfConverter,documents:deps.documents},
-          caseId.data,req.staffIdentity,body.data);
+        // Reuse the sources already selected in the formal review. Do not
+        // introduce a second evidence-selection screen or include raw originals.
+        const command=direct.success?await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_GENERATE',async(client,access)=>{
+          const sources=originalReader(client,access);
+          const review=await new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,sources)
+            .readForArtifact({id:direct.data.reviewId,payloadHash:direct.data.reviewPayloadHash});
+          const evidence=new AssessmentLocalEvidenceRepo(client,access,sources);
+          const disclosure=[];
+          const descriptions={DOCUMENT:'提供資料',INTERVIEW_RECORD:'ヒアリング記録',SYSTEM_OBSERVATION:'システム調査記録'} as const;
+          for(const reference of review.confirmation.references){
+            const record=await evidence.readCurrent(caseId.data,reference);
+            if(record.kind==='FACT'||record.kind==='EVIDENCE')disclosure.push({reference,sourceDescription:descriptions[record.source.kind]});
+          }
+          return customerPdfReportCommandSchema.parse({...direct.data,disclosure});
+        }):standaloneGenerateCommandSchema.parse(req.body);
+        const result=await generateStandaloneAssessmentArtifact({pool:deps.pool,preparation:deps.preparation,workspace:deps.workspace,store:privateStore,converter:deps.standalonePdfConverter,customerPdfRenderer:customerPdfEnabled?deps.customerPdfRenderer:undefined,documents:deps.documents},
+          caseId.data,req.staffIdentity,command);
         res.status(result.status==='FINALIZED'?201:202).json(result);
       }catch(error){
         if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_GENERATION_CONFLICT'});return;}
@@ -272,6 +294,9 @@ export function createAdminAssessmentFormalRouter(deps:{
           const manifest=await client.query<{derivation_json:unknown;purpose:string;disclosure_hash:string|null;disclosure_json:unknown}>(`SELECT derivation_json,purpose,disclosure_hash,disclosure_json FROM public.paid_assessment_standalone_artifact_command_v1
             WHERE case_id=$1 AND artifact_id=$2`,[caseId.data,artifactId.data]);
           if(manifest.rows.length!==1)throw new TypeError('ASSESSMENT_DERIVATIVE_MANIFEST_MISSING');
+          const customerReport=customerPdfReportLineageSchema.safeParse(manifest.rows[0]!.derivation_json).success;
+          if(customerReport?(!customerPdfEnabled||manifest.rows[0]!.purpose!=='CUSTOMER_CANDIDATE'||body.data.reason!==CUSTOMER_PDF_APPROVAL_REASON):
+            body.data.reason===CUSTOMER_PDF_APPROVAL_REASON)throw new TypeError('ASSESSMENT_CUSTOMER_PDF_APPROVAL_REQUIRED');
           await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json,manifest.rows[0]!,deps.documents);
           const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
           const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
@@ -320,6 +345,42 @@ export function createAdminAssessmentFormalRouter(deps:{
         reply(res,error);
       }
     });
+    // No delivery package, recipient, external receipt, or new DB state.
+    // Current case authority and immutable independent PDF approval are enough.
+    if(customerPdfEnabled)router.post('/:caseId/artifacts/:artifactId/download-approved-pdf',async(req,res)=>{
+      if(!requestContext(req,res))return;
+      const caseId=uuid.safeParse(req.params.caseId),artifactId=uuid.safeParse(req.params.artifactId);
+      const body=z.object({expectedVersion:z.number().int().positive(),expectedArtifactSha256:hash}).strict().safeParse(req.body);
+      if(!caseId.success||!artifactId.success||!body.success){res.status(400).json({error:'INVALID_STANDALONE_DOWNLOAD_COMMAND'});return;}
+      try{
+        const output=await withLocalAssessmentCaseAccess(deps.pool,caseId.data,req.staffIdentity,'DELIVERABLE_RELEASE',async(client,access)=>{
+          const manifests=await client.query<{review_id:string;review_payload_hash:string;purpose:string;disclosure_hash:string|null;disclosure_json:unknown;derivation_json:unknown}>(`SELECT review_id,review_payload_hash,purpose,disclosure_hash,disclosure_json,derivation_json
+            FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2`,[caseId.data,artifactId.data]);
+          const manifest=manifests.rows[0];
+          if(manifests.rows.length!==1||!manifest||manifest.purpose!=='CUSTOMER_CANDIDATE'||!customerPdfReportLineageSchema.safeParse(manifest.derivation_json).success)
+            throw new TypeError('ASSESSMENT_CUSTOMER_PDF_REQUIRED');
+          const review=await new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,originalReader(client,access))
+            .readForArtifact({id:manifest.review_id,payloadHash:manifest.review_payload_hash});
+          const {artifact,location,bytes}=await new AssessmentStoredArtifactRepo(client,access,privateStore).forCustomerPackage(caseId.data,artifactId.data);
+          const approval=artifact.events.at(-1);
+          if(artifact.format!=='PDF'||artifact.status!=='INTERNALLY_APPROVED'||approval?.action!=='APPROVED_INTERNAL'||
+            approval.reason!==CUSTOMER_PDF_APPROVAL_REASON||approval.actor===artifact.generatedBy||access.principal_id===artifact.generatedBy||
+            artifact.version!==body.data.expectedVersion||artifact.artifactSha256!==body.data.expectedArtifactSha256||
+            location.sha256!==artifact.artifactSha256||bytes.length!==location.sizeBytes||createHash('sha256').update(bytes).digest('hex')!==artifact.artifactSha256||
+            bytes.subarray(0,5).toString('ascii')!=='%PDF-')throw new TypeError('ASSESSMENT_CUSTOMER_PDF_NOT_APPROVED');
+          buildStandaloneReviewAuthority({artifact,review,authenticatedActor:access.principal_id,serverAt:new Date().toISOString(),permissions:[]});
+          await assertStandaloneDerivativeCurrent(client,access,privateStore,artifact,review,manifest.derivation_json,manifest,deps.documents);
+          return {artifact,bytes};
+        });
+        res.set('Content-Type','application/pdf').set('Content-Disposition','attachment; filename="assessment-approved-'+output.artifact.artifactId+'.pdf"')
+          .set('X-Content-Type-Options','nosniff').set('X-Assessment-Output-Status','CUSTOMER_APPROVED_PDF').send(output.bytes);
+      }catch(error){
+        if(error instanceof TypeError){res.status(409).json({error:'STANDALONE_DOWNLOAD_CONFLICT'});return;}
+        reply(res,error);
+      }
+    });
+    // The simplified private commercial mode never mounts the old delivery package API.
+    if(!customerPdfEnabled){
     const customerRepo=(client:Parameters<Parameters<typeof withLocalAssessmentCaseAccess>[4]>[0],access:Parameters<Parameters<typeof withLocalAssessmentCaseAccess>[4]>[1])=>
       new AssessmentCustomerDeliveryRepo(client,access,privateStore,{preparation:deps.preparation,workspace:deps.workspace,
         sources:originalReader(client,access),verifyDeliveryEvidence:deps.customerDeliveryEvidenceVerifier});
@@ -365,6 +426,7 @@ export function createAdminAssessmentFormalRouter(deps:{
           res.status(201).json(result);
         }catch(error){if(error instanceof TypeError){res.status(409).json({error:'CUSTOMER_DELIVERY_OUTCOME_CONFLICT'});return;}reply(res,error);}
       });
+    }
     }
   }
   return router;

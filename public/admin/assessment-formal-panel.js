@@ -9,7 +9,8 @@
  const evidenceBox=el('div'),reviewBox=el('div'),artifactBox=el('div'),editorBox=el('div');
  const heading=el('h3','正式審査・成果物（社内限定）');
  const actions=el('div');actions.className='work-actions';
- root.append(heading,el('p','保存済みの改善設計を使い、確認済み根拠を選んで審査します。顧客提出はできません。'),status,actions,evidenceBox,reviewBox,editorBox,artifactBox);
+ const intro=el('p','保存済みの改善設計を使い、確認済み根拠を選んで審査します。顧客提出はできません。');
+ root.append(heading,intro,status,actions,evidenceBox,reviewBox,editorBox,artifactBox);
  const headers={'Content-Type':'application/json','X-Assessment-Formal':'1'};
  async function send(suffix,data,binary=false){
   const response=await fetch(endpoint+suffix,{method:'POST',credentials:'same-origin',cache:'no-store',headers,body:JSON.stringify(data)});
@@ -47,7 +48,8 @@
   try{response=await send('/source-current',s);}catch(e){if(!loaded&&discover)return;throw e;}
   if(response.kind!=='FORMAL_CURRENT_SOURCE'||response.customerReleaseAllowed!==false)throw Error('FORMAL_SOURCE_INVALID');
   if(dirty||saving||version!==s.workspaceVersion)return;
-  current=response;loaded=true;root.hidden=false;editorOpen=false;editorDirty=false;editorBox.replaceChildren();
+  current=response;loaded=true;heading.textContent=current.customerPdfEnabled?'正式審査・レポート':'正式審査・成果物（社内限定）';
+  if(current.customerPdfEnabled)intro.textContent='確認済みの内容からレポートを作成し、承認済みPDFを取得します。';root.hidden=false;editorOpen=false;editorDirty=false;editorBox.replaceChildren();
   // Once the formal panel is available, legacy preview buttons are not the
   // formal workflow. Existing preview-only mode is unchanged otherwise.
   by('output-word').hidden=true;by('output-slides').hidden=true;
@@ -144,7 +146,15 @@
    exact();if(editorDirty&&!window.confirm('現在の未保存入力を破棄しますか？'))return;
    buildEditor();status.textContent='確認済み根拠と判断内容を入力してください。';
   })));
-  if(same)for(const [format,label] of [['DOCX','Word'],['PPTX','PowerPoint']]){
+  if(same&&current.customerPdfEnabled)reviewBox.append(button('レポートPDFを生成',guarded(async()=>{
+   exact();if(editorDirty)throw Error('未保存の審査入力があります。');
+   if(!window.confirm('審査で使用した確認済み根拠から、顧客向けPDFを作成します。独立承認後に提出用PDFを取得できます。'))return;
+   const requestId=derivativeRequest(old.id+':customer-report');
+   const result=await send('/artifacts/generate',{requestId,reviewId:old.id,reviewPayloadHash:old.payloadHash,
+     format:'PDF',purpose:'CUSTOMER_CANDIDATE',mode:'CUSTOMER_REPORT'});
+   await renderArtifacts();status.textContent=result.status==='FINALIZED'?'レポートPDFを作成しました。別の担当者が内容・表示を確認して承認してください。':'結果確認が必要です。';
+  })));
+  if(same&&!current.customerPdfEnabled)for(const [format,label] of [['DOCX','Word'],['PPTX','PowerPoint']]){
    reviewBox.append(button(label+'成果物を確定',guarded(async()=>{
     exact();if(editorDirty)throw Error('未保存の審査入力があります。');
     // Keep the same request UUID across refresh/retry, without saving raw data.
@@ -254,7 +264,7 @@
   })));
  }
  function renderEvidenceBookControls(){
-  if(!current?.pdfCandidateEnabled||!current.review||!Object.keys(current.source).every(k=>current.review.source[k]===current.source[k]))return;
+  if(current?.customerPdfEnabled||!current?.pdfCandidateEnabled||!current.review||!Object.keys(current.source).every(k=>current.review.source[k]===current.source[k]))return;
   const old=current.review,box=section(artifactBox,'根拠資料集（Evidence Book・内部確認用）');
   box.append(el('p','正式審査で使用した確認済み情報から、収録してよい内容だけを選択してください。原文は収録しません。顧客提出には別の承認が必要です。'));
   const checks=current.evidence.filter(e=>['FACT','EVIDENCE'].includes(e.kind)).map(e=>{
@@ -275,9 +285,9 @@
   artifactBox.replaceChildren();artifactBox.append(el('h4','確定済み成果物'));
   let result;try{result=await send('/artifacts/list',{});}catch(e){artifactBox.append(el('p','成果物一覧を取得できません：'+e.message));return;}
   for(const a of result.items){
-   const row=section(artifactBox,a.format+' v'+a.version+'｜'+({INTERNAL_REVIEW:'内部承認待ち',INTERNALLY_APPROVED:'内部承認済み',RETURNED:'差戻し',SUPERSEDED:'旧版'}[a.status]||a.status));
+   const row=section(artifactBox,(a.customerReport?'レポートPDF':a.format)+' v'+a.version+'｜'+({INTERNAL_REVIEW:'承認待ち',INTERNALLY_APPROVED:'承認済み',RETURNED:'差戻し',SUPERSEDED:'旧版'}[a.status]||a.status));
    const expected={expectedVersion:a.version,expectedArtifactSha256:a.sha256};
-   row.append(button('社内ダウンロード',guarded(async()=>{
+   row.append(button('社内確認用ダウンロード',guarded(async()=>{
     const response=await send('/artifacts/'+encodeURIComponent(a.artifactId)+'/download-internal',expected,true);
     if(response.headers.get('X-Assessment-Output-Status')!=='INTERNAL_ONLY')throw Error('OUTPUT_STATUS_INVALID');
     const url=URL.createObjectURL(await response.blob()),link=el('a');link.href=url;
@@ -285,7 +295,16 @@
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     status.textContent='社内確認用ファイルを取得しました。';
    })));
-   if(current?.pdfCandidateEnabled&&a.format==='DOCX'&&a.status==='INTERNALLY_APPROVED'&&current.review?.id===a.reviewId&&current.review?.payloadHash===a.reviewPayloadHash)
+   if(current?.customerPdfEnabled&&a.customerPdfApproved&&current.review?.id===a.reviewId&&current.review?.payloadHash===a.reviewPayloadHash)
+    row.append(button('承認済みPDFをダウンロード',guarded(async()=>{
+     exact();if(editorDirty)throw Error('未保存の審査入力があります。');
+     const response=await send('/artifacts/'+encodeURIComponent(a.artifactId)+'/download-approved-pdf',expected,true);
+     if(response.headers.get('X-Assessment-Output-Status')!=='CUSTOMER_APPROVED_PDF')throw Error('OUTPUT_STATUS_INVALID');
+     const url=URL.createObjectURL(await response.blob()),link=el('a');link.href=url;link.download='assessment-approved-v'+a.version+'.pdf';
+     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+     status.textContent='承認済みPDFを取得しました。';
+    })));
+   if(!current?.customerPdfEnabled&&current?.pdfCandidateEnabled&&a.format==='DOCX'&&a.status==='INTERNALLY_APPROVED'&&current.review?.id===a.reviewId&&current.review?.payloadHash===a.reviewPayloadHash)
     row.append(button('承認済みWordからPDFを生成',guarded(async()=>{
      exact();if(editorDirty)throw Error('未保存の審査入力があります。');
      const requestId=derivativeRequest(a.reviewId+':pdf:'+a.artifactId+':'+a.version+':'+a.sha256);
@@ -293,10 +312,11 @@
        source:{artifactId:a.artifactId,version:a.version,sha256:a.sha256}});
      await renderArtifacts();status.textContent=result.status==='FINALIZED'?'PDFを確定しました。別途内部承認が必要です。':'結果確認が必要です。再送しても再アップロードしません。';
     })));
-   if(a.status==='INTERNAL_REVIEW')row.append(button('内部承認',guarded(async()=>{
-    if(!window.confirm('成果物を確認し、内部承認しますか？ 顧客提出ではありません。'))return;
-    await send('/artifacts/'+encodeURIComponent(a.artifactId)+'/approve-internal',{...expected,reviewId:a.reviewId,reviewPayloadHash:a.reviewPayloadHash,reason:null});
-    await renderArtifacts();status.textContent='内部承認しました。顧客提出不可。';
+   if(a.status==='INTERNAL_REVIEW'&&(!a.customerReport||current?.customerPdfEnabled))row.append(button(a.customerReport?'レポートを承認':'内部承認',guarded(async()=>{
+    const reason=a.customerReport?'顧客向けPDFの内容・開示範囲・表示を確認済み':null;
+    if(!window.confirm(a.customerReport?'確認用PDFを読み、内容・顧客への開示範囲・表示を確認しましたか？ 承認後は権限のある担当者が提出用PDFを取得できます。':'成果物を確認し、内部承認しますか？ 顧客提出ではありません。'))return;
+    await send('/artifacts/'+encodeURIComponent(a.artifactId)+'/approve-internal',{...expected,reviewId:a.reviewId,reviewPayloadHash:a.reviewPayloadHash,reason});
+    await renderArtifacts();status.textContent=a.customerReport?'レポートを承認しました。':'内部承認しました。顧客提出不可。';
    })));
   }
   renderEvidenceBookControls();

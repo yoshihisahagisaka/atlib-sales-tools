@@ -5,6 +5,7 @@ import {validateStoredDeliverableArtifact,reviewDeliverableArtifact,supersedeDel
   type DeliverableArtifact,type DeliverableReviewAction,type DeliverableReviewAuthority} from '../domain/paidAssessmentDeliverableReview';
 import {artifactLocationSchema,assessmentArtifactKey,type AssessmentArtifactLocation,type AssessmentArtifactStore,type AssessmentArtifactTarget} from './assessmentArtifactStorage';
 import {assertAssessmentCaseAccess,type AssessmentCaseAccess} from './assessmentCaseAccess';
+import {customerPdfReportLineageSchema,CUSTOMER_PDF_APPROVAL_REASON} from './assessmentStandalonePdf';
 
 const uuid=z.string().uuid();
 function stop(code:string):never{throw new TypeError(code);}
@@ -85,7 +86,7 @@ export class AssessmentStoredArtifactRepo{
   }
   async listStandalone(){
     assertAssessmentCaseAccess(this.client,this.access,'DELIVERABLE_READ');
-    const result=await this.client.query<{artifact_id:string;review_id:string;review_payload_hash:string}>(`SELECT m.artifact_id,m.review_id,m.review_payload_hash
+    const result=await this.client.query<{artifact_id:string;review_id:string;review_payload_hash:string;purpose:string;derivation_json:unknown}>(`SELECT m.artifact_id,m.review_id,m.review_payload_hash,m.purpose,m.derivation_json
       FROM public.paid_assessment_standalone_artifact_command_v1 m
       JOIN public.paid_assessment_deliverable_artifact_v1 a ON a.id=m.artifact_id AND a.source_case_id=m.case_id
       WHERE m.case_id=$1 ORDER BY m.created_at DESC,m.artifact_id LIMIT 101`,[this.access.case_id]);
@@ -93,8 +94,10 @@ export class AssessmentStoredArtifactRepo{
     const items=[];
     for(const row of result.rows){
       const {artifact}=await this.load(this.access.case_id,row.artifact_id);
+      const customerReport=row.purpose==='CUSTOMER_CANDIDATE'&&artifact.format==='PDF'&&customerPdfReportLineageSchema.safeParse(row.derivation_json).success;
       items.push({artifactId:artifact.artifactId,version:artifact.version,format:artifact.format,sha256:artifact.artifactSha256,
-        status:artifact.status,reviewId:row.review_id,reviewPayloadHash:row.review_payload_hash,generatedAt:artifact.generatedAt});
+        status:artifact.status,reviewId:row.review_id,reviewPayloadHash:row.review_payload_hash,generatedAt:artifact.generatedAt,
+        ...(customerReport?{customerReport:true,customerPdfApproved:artifact.status==='INTERNALLY_APPROVED'&&artifact.events.at(-1)?.reason===CUSTOMER_PDF_APPROVAL_REASON}:{})});
     }
     return items;
   }

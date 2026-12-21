@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
+import express from 'express';
+import type {AddressInfo} from 'node:net';
+import {createAdminAssessmentFormalRouter} from '../src/routes/adminAssessmentFormal';
+import {CUSTOMER_PDF_APPROVAL_REASON,customerPdfReportLineageSchema} from '../src/services/assessmentStandalonePdf';
+import {renderAssessmentCustomerPdf,customerReportHtmlSha256} from '../src/services/assessmentCustomerHtmlPdf';
 import {contentHash} from '../src/domain/diagnosisReport';
 import {withLocalAssessmentCaseAccess} from '../src/services/assessmentCaseAccess';
 import {PaidAssessmentPreparationSelectionRepo} from '../src/services/paidAssessmentPreparationSelectionRepo';
@@ -149,16 +154,23 @@ run('restricted PG16 records verified customer delivery evidence once and enforc
 });
 
 const runCustomerCommands=ownerUrl&&runtimeUrl&&process.env.ASSESSMENT_P2_LIVE_PDF==='1'?test:test.skip;
-runCustomerCommands('P2 restricted Runtime executes the actual customer generation-to-delivery command chain',async()=>{
+const runHtmlCommands=ownerUrl&&runtimeUrl&&process.env.ASSESSMENT_LIVE_HTML_PDF==='1'?test:test.skip;
+for(const simpleReport of [false,true])(simpleReport?runHtmlCommands:runCustomerCommands)(simpleReport?'Assessment commercial approved PDF only':'P2 restricted Runtime executes the actual customer generation-to-delivery command chain',async()=>{
  const owner=new Pool({connectionString:ownerUrl!}),runtime=new Pool({connectionString:runtimeUrl!}),store=new P2CreateOnlyStore();
  try{
+  if(simpleReport){
+   const db=(await owner.query<{name:string}>('SELECT current_database() name')).rows[0]!.name;
+   assert.match(db,/^assessment_(?:test|acceptance|isolated)_[a-z0-9_]+$/);
+   const actual=(await runtime.query<{name:string;superuser:boolean;bypass:boolean}>(`SELECT current_database() name,rolsuper superuser,rolbypassrls bypass FROM pg_roles WHERE rolname=current_user`)).rows[0];
+   assert.deepEqual(actual,{name:db,superuser:false,bypass:false});
+  }
   const author={issuer:'https://accounts.google.com' as const,subject:'p2-author-'+randomUUID()},approver={issuer:'https://accounts.google.com' as const,subject:'p2-approver-'+randomUUID()};
-  const authorPermissions=['WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ'] as const;
+  const authorPermissions=['WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ',...(simpleReport?['DELIVERABLE_APPROVE_INTERNAL'] as const:[])] as const;
   const seed=await seedRealAssessmentSource(owner,author.subject,authorPermissions);
   const approverId=randomUUID();
   await owner.query(`INSERT INTO public.paid_assessment_case_assignment_v1(case_id,principal_id,issuer,subject,permissions,effective_from,approved_by,approved_at)
    VALUES($1,$2,'https://accounts.google.com',$3,$4::text[],clock_timestamp()-interval '1 minute',$5,clock_timestamp())`,
-   [seed.caseId,approverId,approver.subject,['WORK_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE'],seed.actor]);
+   [seed.caseId,approverId,approver.subject,['WORK_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE',...(simpleReport?['DELIVERABLE_READ']:[])],seed.actor]);
   const mapping=new Map<string,{kind:'ASSESSMENT_VERIFIED_REFERENCE';id:string;version:number;hash:string}>();
   async function evidence(oldId:string,statement:string,kind:'FACT'|'EVIDENCE'){
    const recorded=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'EVIDENCE_RECORD',async(client,access)=>{
@@ -185,10 +197,65 @@ runCustomerCommands('P2 restricted Runtime executes the actual customer generati
   const source={selectionId:seed.saved.selectionId,selectionVersion:seed.saved.selectionVersion,workspaceVersion:seed.saved.version,workspaceHash:contentHash(seed.saved.snapshot)};
   const replaced=replace(seed.model.review) as typeof seed.model.review;
   const reviewInput={...replaced,caseId:seed.caseId,workspaceHash:source.workspaceHash,report:{...replaced.report,customerLabel:seed.model.company}};
+  const escapedProbe='<img src="https://example.invalid/assessment-synthetic" onerror="alert(1)">';
   const review=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'EVIDENCE_REVIEW',(client,access)=>
    new AssessmentStandaloneReviewRepo(client,access,preparation,workspace,new AssessmentLocalTextSourceRepo(client,access))
-    .record(source,reviewInput,{summary:'Synthetic P2 customer acceptance',decisionQuestions:['Confirm customer release boundary']}));
+    .record(source,reviewInput,{summary:simpleReport?'Synthetic P2 customer acceptance '+escapedProbe:'Synthetic P2 customer acceptance',decisionQuestions:['Confirm customer release boundary']}));
   const disclosure=[...mapping.values()].map(reference=>({reference,sourceDescription:'Synthetic verified Assessment source'}));
+  if(simpleReport){
+   // Reuse the same synthetic restricted PG16 data setup; actual HTML browser
+   // rendering replaces the old Office converter for this test only.
+   let renderedHash:string|undefined,renderCount=0;
+   const origin='https://assessment.example.test',app=express();
+   app.use(express.json(),(req,_res,next)=>{
+    req.staffIdentity=req.get('x-fixture-role')==='author'?author:approver;next();
+   },createAdminAssessmentFormalRouter({pool:runtime,preparation,workspace,expectedOrigin:origin,enableStandaloneReview:true,
+    standaloneArtifactStore:store,enableCustomerRelease:true,customerPdfRenderer:async html=>{
+      renderCount++;renderedHash=customerReportHtmlSha256(html);
+      assert.ok(html.includes('&lt;img src=&quot;https://example.invalid/assessment-synthetic&quot;'));
+      assert.ok(!html.includes(escapedProbe));assert.ok(!/<(?:script|img|iframe|object)\b/i.test(html));
+      for(const title of ['エグゼクティブサマリー','1. 目指す未来','2. 改善提案','3. シナリオ比較・投資予算','4. 年度別改善計画','5. 改善効果の確認・経営判断事項','付録｜根拠・参照一覧'])assert.ok(html.includes(title),title);
+      assert.equal(html.includes('ASSESSMENT_VERIFIED_REFERENCE'),false);
+      return renderAssessmentCustomerPdf(html);
+    }}));
+   const server=app.listen(0,'127.0.0.1');
+   try{
+    if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
+    const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/'+seed.caseId;
+    const post=(path:string,role:'author'|'approver',body:unknown)=>fetch(url+path,{method:'POST',headers:{Origin:origin,
+      'Content-Type':'application/json','X-Assessment-Formal':'1','X-Fixture-Role':role},body:JSON.stringify(body)});
+    const command={purpose:'CUSTOMER_CANDIDATE',format:'PDF',mode:'CUSTOMER_REPORT',requestId:randomUUID(),reviewId:review.id,reviewPayloadHash:review.payloadHash};
+    assert.equal((await post('/customer-candidates','author',{})).status,404);
+    const created=await post('/artifacts/generate','author',command);
+    assert.equal(created.status,201);const generated=await created.json() as {artifactId:string;status:string};
+    assert.equal(generated.status,'FINALIZED');
+    const replay=await post('/artifacts/generate','author',command);assert.equal(replay.status,201);
+    assert.equal((await replay.json() as {artifactId:string}).artifactId,generated.artifactId);
+    assert.equal(store.objects.size,1);assert.equal(renderCount,1);
+    const stored=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',(client,access)=>
+      new AssessmentStoredArtifactRepo(client,access,store).latest(seed.caseId,generated.artifactId));
+    assert.equal(stored.artifact.format,'PDF');assert.equal(stored.artifact.status,'INTERNAL_REVIEW');
+    const lineage=customerPdfReportLineageSchema.parse((await owner.query<{derivation_json:unknown}>(
+      'SELECT derivation_json FROM public.paid_assessment_standalone_artifact_command_v1 WHERE artifact_id=$1',[generated.artifactId])).rows[0]!.derivation_json);
+    assert.equal(lineage.renderer,'HTML_PLAYWRIGHT_V1');assert.equal(lineage.sourceSha256,renderedHash);assert.equal(lineage.outputSha256,stored.artifact.artifactSha256);
+    const prefix='/artifacts/'+generated.artifactId,expected={expectedVersion:stored.artifact.version,expectedArtifactSha256:stored.artifact.artifactSha256};
+    const approval={...expected,reviewId:review.id,reviewPayloadHash:review.payloadHash,reason:CUSTOMER_PDF_APPROVAL_REASON};
+    assert.equal((await post(prefix+'/download-approved-pdf','approver',expected)).status,409);
+    assert.equal((await post(prefix+'/approve-internal','author',approval)).status,409);
+    assert.equal((await post(prefix+'/approve-internal','approver',{...approval,reason:null})).status,409);
+    assert.equal((await post(prefix+'/approve-internal','approver',approval)).status,200);
+    assert.equal((await post(prefix+'/download-approved-pdf','author',expected)).status,403);
+    assert.equal((await post(prefix+'/download-approved-pdf','approver',{...expected,expectedArtifactSha256:'0'.repeat(64)})).status,409);
+    const downloaded=await post(prefix+'/download-approved-pdf','approver',expected);
+    assert.equal(downloaded.status,200);assert.equal(downloaded.headers.get('x-assessment-output-status'),'CUSTOMER_APPROVED_PDF');
+    const bytes=Buffer.from(await downloaded.arrayBuffer());
+    assert.equal(bytes.subarray(0,5).toString('ascii'),'%PDF-');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),stored.artifact.artifactSha256);
+    assert.equal((await owner.query('SELECT count(*)::int AS n FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1',[seed.caseId])).rows[0]!.n,1);
+    assert.equal((await owner.query('SELECT count(*)::int AS n FROM public.paid_assessment_customer_candidate_v1 WHERE case_id=$1',[seed.caseId])).rows[0]!.n,0);
+   }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+   return;
+  }
   const converter=await createIsolatedAssessmentPdfConverter(),deps={pool:runtime,preparation,workspace,store,converter};
   const docx=await generateStandaloneAssessmentArtifact(deps,seed.caseId,author,{purpose:'CUSTOMER_CANDIDATE',format:'DOCX',requestId:randomUUID(),reviewId:review.id,reviewPayloadHash:review.payloadHash,disclosure});
   assert.equal(docx.status,'FINALIZED');

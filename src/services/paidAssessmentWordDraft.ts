@@ -850,7 +850,6 @@ function comparisonBlocks(
 // Workspace-specific presentation only. The existing D1 projection, readiness,
 // general renderer contract and evidence-backed comparison remain unchanged.
 function workspaceWordBlocks(layout:WorkspacePresentationLayout,customer?:CustomerDisclosureProjection):WordBlock[]{
-  const blocks:WordBlock[]=[];
   const heading=(text:string)=>new Paragraph({text,heading:HeadingLevel.HEADING_1,keepNext:true,spacing:{before:240,after:140}});
   const sub=(text:string)=>new Paragraph({text,heading:HeadingLevel.HEADING_2,keepNext:true,spacing:{before:200,after:100}});
   const paragraph=(text:string)=>new Paragraph({children:textRuns(text),spacing:{after:120,line:300}});
@@ -864,6 +863,16 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout,customer?:Custom
     });
     return new Table({width:{size:widths.reduce((a,b)=>a+b,0),type:WidthType.DXA},layout:TableLayoutType.FIXED,columnWidths:widths,rows:[row(headers,true),...rows.map(values=>row(values))]});
   }
+  return workspaceReportBlocks<WordBlock>(layout,customer,{heading,sub,paragraph,table});
+}
+
+// Same ordered, reviewed report content for Word and direct HTML/PDF.
+type WorkspaceReportWriter<T>={
+  heading(text:string):T;sub(text:string):T;paragraph(text:string):T;
+  table(headers:string[],rows:string[][],widths:number[]):T;
+};
+function workspaceReportBlocks<T>(layout:WorkspacePresentationLayout,customer:CustomerDisclosureProjection|undefined,writer:WorkspaceReportWriter<T>):T[]{
+  const blocks:T[]=[];const {heading,sub,paragraph,table}=writer;
   const review=layout.reviewed;
   if(review)blocks.push(heading('エグゼクティブサマリー'),paragraph(review.summary),sub('事業背景・確認状況'),...review.context.map(paragraph));
   blocks.push(heading('1. 目指す未来'),paragraph(layout.goal),
@@ -935,6 +944,15 @@ function workspaceWordBlocks(layout:WorkspacePresentationLayout,customer?:Custom
   blocks.push(sub('参照元'),paragraph('経営上の意向：'+layout.futureSource.kind+' / '+layout.futureSource.id+' / version '+layout.futureSource.version),
     paragraph('改善提案と概算投資額の根拠は未審査。保存版 v'+layout.version+' の内部確認資料です。'));
   return blocks;
+}
+
+/** The customer report uses exactly the same reviewed section/table content
+ * as the Word candidate. Never expose internal reference crosswalks. */
+export function buildCustomerAssessmentReportBlocks<T>(input:DeliverableProjectionInput,layout:WorkspacePresentationLayout,
+    disclosure:CustomerDisclosureProjection,writer:WorkspaceReportWriter<T>):T[]{
+  assertCustomerDisclosure(input,layout,disclosure);
+  enforceRenderSize(input);
+  return workspaceReportBlocks(layout,disclosure,writer);
 }
 
 export async function renderPaidAssessmentWordDraft(input:DeliverableProjectionInput,workspaceLayout?:WorkspacePresentationLayout):Promise<PaidAssessmentWordDraft>{

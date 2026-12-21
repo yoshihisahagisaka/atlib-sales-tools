@@ -33,6 +33,15 @@ const lineageSchema=z.discriminatedUnion('format',[
 ]);
 export type AssessmentPdfLineage=z.infer<typeof lineageSchema>;
 export const assessmentPdfLineageSchema=lineageSchema;
+// Customer PDF is rendered directly from server-reviewed static HTML.
+// The existing internal/legacy approved-DOCX lineage remains unchanged.
+export const customerPdfReportLineageSchema=z.object({
+ format:z.literal('PDF'),source:z.literal('CUSTOMER_REPORT'),reviewPayloadHash:hash,disclosureHash:hash,
+ sourceSha256:hash,renderer:z.literal('HTML_PLAYWRIGHT_V1'),outputSha256:hash
+}).strict();
+export const storedAssessmentPdfLineageSchema=z.union([lineageSchema,customerPdfReportLineageSchema]);
+export type StoredAssessmentPdfLineage=z.infer<typeof storedAssessmentPdfLineageSchema>;
+export const CUSTOMER_PDF_APPROVAL_REASON='顧客向けPDFの内容・開示範囲・表示を確認済み';
 function stop(code:string):never{throw new TypeError(code);}
 function sha(value:Uint8Array){return createHash('sha256').update(value).digest('hex');}
 function checkBytes(b:Uint8Array,kind:'DOCX'|'PDF'){

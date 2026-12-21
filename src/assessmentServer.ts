@@ -19,6 +19,7 @@ import type {AssessmentDocumentServices} from './services/assessmentLocalDocumen
 import {BoundedAssessmentDocumentInspector} from './services/assessmentDocumentInspector';
 import {createAssessmentRemoteScanner} from './services/assessmentSupportTransport';
 import type {AssessmentPdfConverter} from './services/assessmentStandalonePdf';
+import {renderAssessmentCustomerPdf,type AssessmentCustomerPdfRenderer} from './services/assessmentCustomerHtmlPdf';
 
 const workspacePath='/admin/assessment-workspace.html';
 const base='/api/admin/it-management-kaizen';
@@ -48,8 +49,8 @@ export function loadPrivateAssessmentRuntimeConfig(env:NodeJS.ProcessEnv){
      [db.password,staffAuth.jwtSecret,staffAuth.googleClientSecret].some(v=>v.startsWith('change-me')))return reject();
   const port=Number(env.PORT??'8080');
   if(!Number.isInteger(port)||port<1||port>65535)return reject();
-  // Separate opt-in for private Scanner acceptance. No production PDF
-  // composition yet: the prior no-network/read-only boundary is unresolved.
+  // Separate opt-in for private Scanner acceptance. Customer direct HTML/PDF
+  // is a distinct private acceptance capability; never bind an Office converter.
   const scanKeys=['ASSESSMENT_SCANNER_ORIGIN','ASSESSMENT_SCANNER_IMAGE_DIGEST','ASSESSMENT_SCANNER_SIGNATURE_SHA256'] as const;
   let scanner:{origin:string;imageDigest:string;signatureVersion:string}|undefined;
   if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE==='PRIVATE_SCANNER_ACCEPTANCE'){
@@ -57,16 +58,17 @@ export function loadPrivateAssessmentRuntimeConfig(env:NodeJS.ProcessEnv){
     if(!/^sha256:[0-9a-f]{64}$/.test(scanner.imageDigest)||! /^[0-9a-f]{64}$/.test(scanner.signatureVersion))return reject();
   }else if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE!==undefined||scanKeys.some(k=>env[k]!==undefined))return reject();
   if(['ASSESSMENT_PDF_ORIGIN','ASSESSMENT_PDF_IMAGE_DIGEST','ASSESSMENT_PDF_FONT_MANIFEST_SHA256','ASSESSMENT_PDF_VERSION'].some(k=>env[k]!==undefined))return reject();
-  return {db,origin,staffAuth,port,scanner};
+  if(env.ASSESSMENT_CUSTOMER_PDF_MODE!==undefined&&env.ASSESSMENT_CUSTOMER_PDF_MODE!=='PRIVATE_HTML_ACCEPTANCE')return reject();
+  return {db,origin,staffAuth,port,scanner,customerPdf:env.ASSESSMENT_CUSTOMER_PDF_MODE==='PRIVATE_HTML_ACCEPTANCE'};
 }
 type StaffConfig=ReturnType<typeof loadPrivateAssessmentRuntimeConfig>['staffAuth'];
 
 /** Internal acceptance only. No legacy pool, router, static directory, SMTP,
  * migration runner or customer-release verifier. Scanner and converter ports
- * are optional and the production converter binding is deliberately absent. */
+ * are optional; the direct HTML/PDF route is explicit private opt-in only. */
 export function createPrivateAssessmentApp(deps:{
   pool:Pool;origin:string;staffAuth:StaffConfig;artifacts:AssessmentArtifactStore;
-  publicRoot?:string;documents?:AssessmentDocumentServices;converter?:AssessmentPdfConverter;
+  publicRoot?:string;documents?:AssessmentDocumentServices;converter?:AssessmentPdfConverter;customerPdfRenderer?:AssessmentCustomerPdfRenderer;enableCustomerRelease?:boolean;
 }){
   const origin=exactOrigin(deps.origin);
   const app=express();
@@ -104,7 +106,7 @@ export function createPrivateAssessmentApp(deps:{
   app.use(base+'/workspace',createAdminAssessmentAuthorizedWorkspaceRouter(deps.pool,origin));
   app.use(base+'/formal',createAdminAssessmentFormalRouter({pool:deps.pool,preparation,workspace,
     expectedOrigin:origin,enableLocalTextEvidence:true,enableStandaloneReview:true,
-    standaloneArtifactStore:deps.artifacts,documents:deps.documents,standalonePdfConverter:deps.converter,enableCustomerRelease:false}));
+    standaloneArtifactStore:deps.artifacts,documents:deps.documents,standalonePdfConverter:deps.converter,customerPdfRenderer:deps.customerPdfRenderer,enableCustomerRelease:deps.enableCustomerRelease===true&&!!deps.customerPdfRenderer}));
   // Pure calculation; do not mount any persisted budget or master write APIs.
   const budget=createAdminAssessmentBudgetRouter();
   app.use(base+'/work-budget',(req,res,next)=>{
@@ -152,7 +154,8 @@ async function start(){
       token:audience=>metadata('instance/service-accounts/default/identity?audience='+encodeURIComponent(audience)+'&format=full')
     }),'ASSESSMENT_CLAMAV_V1')
   }:undefined;
-  const app=createPrivateAssessmentApp({pool,origin:config.origin,staffAuth:config.staffAuth,artifacts,documents});
+  const app=createPrivateAssessmentApp({pool,origin:config.origin,staffAuth:config.staffAuth,artifacts,documents,
+    customerPdfRenderer:config.customerPdf?renderAssessmentCustomerPdf:undefined,enableCustomerRelease:config.customerPdf});
   app.listen(config.port,'0.0.0.0',()=>console.info('ASSESSMENT_PRIVATE_RUNTIME_READY'));
 }
 if(require.main===module)void start().catch(()=>{console.error('ASSESSMENT_PRIVATE_RUNTIME_START_REJECTED');process.exitCode=1;});

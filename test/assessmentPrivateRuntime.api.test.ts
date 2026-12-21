@@ -78,6 +78,10 @@ test('private runtime has one auth boundary and no fallback writes or release ro
     const calculated=JSON.parse(costs.body);
     assert.equal(calculated.budget.initial.totalYen,100);
     assert.equal(calculated.budget.monthly.totalYen,20);
+    // Customer report generation and approved download are not mounted by default.
+    const direct={requestId:caseId,reviewId:caseId,reviewPayloadHash:'a'.repeat(64),format:'PDF',purpose:'CUSTOMER_CANDIDATE',mode:'CUSTOMER_REPORT'};
+    assert.equal((await call(base+'/formal/'+caseId+'/artifacts/generate','POST',write,direct)).status,404);
+    assert.equal((await call(base+'/formal/'+caseId+'/artifacts/'+caseId+'/download-approved-pdf','POST',write,{expectedVersion:1,expectedArtifactSha256:'a'.repeat(64)})).status,404);
     for(const route of ['authorize-release','delivery-outcome']){
       assert.equal((await call(base+'/formal/'+caseId+'/customer-candidates/'+caseId+'/'+route,'POST',write,{})).status,404);
     }
@@ -92,6 +96,9 @@ test('private runtime has one auth boundary and no fallback writes or release ro
 
 test('document scanner is explicit opt-in; partial pin or PDF deployment config rejects',()=>{
  assert.equal(loadPrivateAssessmentRuntimeConfig(env).scanner,undefined);
+ assert.equal(loadPrivateAssessmentRuntimeConfig(env).customerPdf,false);
+ assert.equal(loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_CUSTOMER_PDF_MODE:'PRIVATE_HTML_ACCEPTANCE'}).customerPdf,true);
+ assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_CUSTOMER_PDF_MODE:'PUBLIC'}));
  assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app'}));
  assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_ACCEPTANCE'}));
  assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_PDF_ORIGIN:'https://pdf.run.app'}));
