@@ -97,7 +97,9 @@ RUN set -eu; \
     printf 'ASSESSMENT_SCANNER_NPM_REMOVAL=PASS\n'; \
     rm -rf /var/lib/apt/lists/* /var/lib/clamav/*
 WORKDIR /app
-COPY scripts/assessment/supportWorker.cjs ./supportWorker.cjs
+COPY --chown=0:0 scripts/assessment/supportWorker.cjs ./supportWorker.cjs
+COPY --chown=0:0 scripts/assessment/freshclam-assessment.conf /usr/local/etc/freshclam-assessment.conf
+RUN chmod 0444 /app/supportWorker.cjs /usr/local/etc/freshclam-assessment.conf
 USER 65532:65532
 ENV LANG=C.UTF-8 TZ=UTC
 ENTRYPOINT ["node","/app/supportWorker.cjs"]

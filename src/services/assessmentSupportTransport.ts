@@ -4,8 +4,11 @@ import type {AssessmentMalwareScanner} from './assessmentDocumentInspector';
 import {artifactLocationSchema,type AssessmentArtifactLocation} from './assessmentArtifactStorage';
 
 const max=32*1024*1024,hash=z.string().regex(/^[0-9a-f]{64}$/),image=z.string().regex(/^sha256:[0-9a-f]{64}$/);
+const definitionPolicy=z.literal('OFFICIAL_CVD_FRESHCLAM_V1');
+const definitionNames=['bytecode.cvd','daily.cvd','main.cvd'];
 const scanReceipt=z.object({bucket:z.string(),key:z.string(),generation:z.string(),sizeBytes:z.number().int().positive(),
- sha256:hash,decision:z.literal('CLEAN'),engine:z.string().trim().min(1).max(100),signatureVersion:hash,
+ sha256:hash,decision:z.literal('CLEAN'),engine:z.literal('ClamAV'),signatureVersion:hash,
+ definitionPolicy,signatureManifest:z.array(z.string()).length(3),dailyVersion:z.number().int().positive().max(9999999999),dailyBuiltAt:z.string().datetime(),
  imageDigest:image,scannedAt:z.string().datetime()}).strict();
 const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
 function stop():never{throw new TypeError('ASSESSMENT_SUPPORT_RESPONSE_REJECTED');}
@@ -40,16 +43,23 @@ async function readBounded(response:Response,maxBytes:number){
 /** Token is from the already verified attached runtime identity, never user
  * input. Deployment readback must bind each origin to its accepted revision,
  * digest and restricted invoker IAM. An echoed digest is not attestation. */
-export function createAssessmentRemoteScanner(config:Transport&{bucket:string;imageDigest:string;signatureVersion:string}):AssessmentMalwareScanner{
- origin(config.origin);image.parse(config.imageDigest);hash.parse(config.signatureVersion);
+export function createAssessmentRemoteScanner(config:Transport&{bucket:string;imageDigest:string;now?:()=>Date}):AssessmentMalwareScanner{
+ origin(config.origin);image.parse(config.imageDigest);
  return {async scan(bytes:Uint8Array,location?:AssessmentArtifactLocation){
   const loc=artifactLocationSchema.parse(location);
   if(loc.bucket!==config.bucket||bytes.byteLength!==loc.sizeBytes||bytes.byteLength>max||sha(bytes)!==loc.sha256)return stop();
-  const response=await call(config,'/scan',Buffer.from(JSON.stringify(loc)),'application/json',120000);
+  const response=await call(config,'/scan',Buffer.from(JSON.stringify(loc)),'application/json',300000);
   if(response.headers.get('content-type')?.split(';')[0]!=='application/json')return stop();
   const receipt=scanReceipt.parse(JSON.parse((await readBounded(response,8192)).toString('utf8')));
   if(receipt.bucket!==loc.bucket||receipt.key!==loc.key||receipt.generation!==loc.generation||receipt.sizeBytes!==loc.sizeBytes||
-   receipt.sha256!==loc.sha256||receipt.imageDigest!==config.imageDigest||receipt.signatureVersion!==config.signatureVersion)return stop();
+   receipt.sha256!==loc.sha256||receipt.imageDigest!==config.imageDigest)return stop();
+  if(!definitionNames.every((name,i)=>receipt.signatureManifest[i]!.startsWith(name+' ')&&
+    hash.safeParse(receipt.signatureManifest[i]!.slice(name.length+1)).success))return stop();
+  const binding=[...receipt.signatureManifest,'daily-version '+receipt.dailyVersion,'daily-built-at '+receipt.dailyBuiltAt].join('\n');
+  const built=Date.parse(receipt.dailyBuiltAt),scanned=Date.parse(receipt.scannedAt),now=(config.now??(()=>new Date()))().getTime();
+  if(sha(Buffer.from(binding,'utf8'))!==receipt.signatureVersion||!Number.isFinite(built)||!Number.isFinite(scanned)||!Number.isFinite(now)||
+    new Date(built).toISOString()!==receipt.dailyBuiltAt||new Date(scanned).toISOString()!==receipt.scannedAt||
+    built>scanned||built>now||now-built>=86400000||scanned-built>=86400000||scanned>now+60000||now-scanned>=86400000)return stop();
   return {sha256:receipt.sha256,decision:receipt.decision,engine:receipt.engine,
    signatureVersion:receipt.signatureVersion,scannedAt:receipt.scannedAt};
  }};

@@ -51,11 +51,12 @@ export function loadPrivateAssessmentRuntimeConfig(env:NodeJS.ProcessEnv){
   if(!Number.isInteger(port)||port<1||port>65535)return reject();
   // Separate opt-in for private Scanner acceptance. Customer direct HTML/PDF
   // is a distinct private acceptance capability; never bind an Office converter.
-  const scanKeys=['ASSESSMENT_SCANNER_ORIGIN','ASSESSMENT_SCANNER_IMAGE_DIGEST','ASSESSMENT_SCANNER_SIGNATURE_SHA256'] as const;
-  let scanner:{origin:string;imageDigest:string;signatureVersion:string}|undefined;
-  if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE==='PRIVATE_SCANNER_ACCEPTANCE'){
-    scanner={origin:required(scanKeys[0]),imageDigest:required(scanKeys[1]),signatureVersion:required(scanKeys[2])};
-    if(!/^sha256:[0-9a-f]{64}$/.test(scanner.imageDigest)||! /^[0-9a-f]{64}$/.test(scanner.signatureVersion))return reject();
+  const scanKeys=['ASSESSMENT_SCANNER_ORIGIN','ASSESSMENT_SCANNER_IMAGE_DIGEST'] as const;
+  if(env.ASSESSMENT_SCANNER_SIGNATURE_SHA256!==undefined)return reject();
+  let scanner:{origin:string;imageDigest:string}|undefined;
+  if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE==='PRIVATE_SCANNER_FRESHCLAM_V1'){
+    scanner={origin:required(scanKeys[0]),imageDigest:required(scanKeys[1])};
+    if(!/^sha256:[0-9a-f]{64}$/.test(scanner.imageDigest))return reject();
   }else if(env.ASSESSMENT_DOCUMENT_SUPPORT_MODE!==undefined||scanKeys.some(k=>env[k]!==undefined))return reject();
   if(['ASSESSMENT_PDF_ORIGIN','ASSESSMENT_PDF_IMAGE_DIGEST','ASSESSMENT_PDF_FONT_MANIFEST_SHA256','ASSESSMENT_PDF_VERSION'].some(k=>env[k]!==undefined))return reject();
   if(env.ASSESSMENT_CUSTOMER_PDF_MODE!==undefined&&env.ASSESSMENT_CUSTOMER_PDF_MODE!=='PRIVATE_HTML_ACCEPTANCE')return reject();
@@ -152,7 +153,7 @@ async function start(){
     store:new GcsAssessmentDocumentStore(originalsBucket,storageToken),
     inspector:new BoundedAssessmentDocumentInspector(createAssessmentRemoteScanner({...config.scanner,bucket:originalsBucket,
       token:audience=>metadata('instance/service-accounts/default/identity?audience='+encodeURIComponent(audience)+'&format=full')
-    }),'ASSESSMENT_CLAMAV_V1')
+    }),'ASSESSMENT_CLAMAV_V2')
   }:undefined;
   const app=createPrivateAssessmentApp({pool,origin:config.origin,staffAuth:config.staffAuth,artifacts,documents,
     customerPdfRenderer:config.customerPdf?renderAssessmentCustomerPdf:undefined,enableCustomerRelease:config.customerPdf});

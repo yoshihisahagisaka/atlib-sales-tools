@@ -102,10 +102,13 @@ test('document scanner is explicit opt-in; partial pin or PDF deployment config 
  assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app'}));
  assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_ACCEPTANCE'}));
  assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_PDF_ORIGIN:'https://pdf.run.app'}));
- const scanner=loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_ACCEPTANCE',
-  ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app',ASSESSMENT_SCANNER_IMAGE_DIGEST:'sha256:'+'a'.repeat(64),
-  ASSESSMENT_SCANNER_SIGNATURE_SHA256:'b'.repeat(64)}).scanner;
+ const scanner=loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_FRESHCLAM_V1',
+  ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app',ASSESSMENT_SCANNER_IMAGE_DIGEST:'sha256:'+'a'.repeat(64)}).scanner;
  assert.equal(scanner?.imageDigest,'sha256:'+'a'.repeat(64));
+ assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_FRESHCLAM_V1'}));
+ assert.throws(()=>loadPrivateAssessmentRuntimeConfig({...env,ASSESSMENT_DOCUMENT_SUPPORT_MODE:'PRIVATE_SCANNER_FRESHCLAM_V1',
+  ASSESSMENT_SCANNER_ORIGIN:'https://scanner.run.app',ASSESSMENT_SCANNER_IMAGE_DIGEST:'sha256:'+'a'.repeat(64),
+  ASSESSMENT_SCANNER_SIGNATURE_SHA256:'b'.repeat(64)}));
 });
 
 test('binary document route denies anonymous, cross-origin and malformed requests before DB/storage/scan',async()=>{

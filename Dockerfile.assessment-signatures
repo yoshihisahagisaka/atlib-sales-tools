@@ -1,35 +1,7 @@
-FROM asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools-assessment-scanner@sha256:b40624acbe2f6150ad73ab74fab2125a16e6b7decb7a54b899cfa3b9e01bad07 AS fixed-base
-FROM fixed-base AS updated-definitions
+# Stable engine overlay. Official signatures are updated by the nonroot worker.
+FROM asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools-assessment-scanner@sha256:b40624acbe2f6150ad73ab74fab2125a16e6b7decb7a54b899cfa3b9e01bad07 AS assessment-scanner
 USER 0:0
-RUN set -eu; \
-    node -e 'require("/app/supportWorker.cjs").signatureManifest().then(x=>{if(x.hash!=="527f89f6ebc006bc4a21ef8ac1dbd62b46aa430618d000320b2d3e8fd0b2352e")process.exit(1)}).catch(()=>process.exit(1))'; \
-    test -x /usr/local/bin/freshclam; \
-    test "$(cat /usr/local/etc/freshclam.conf)" = "$(printf '%s\n' 'DatabaseMirror database.clamav.net' 'DatabaseOwner clamav' 'DatabaseDirectory /var/lib/clamav')"; \
-    test -s /etc/ssl/certs/ca-certificates.crt; \
-    test -z "$(ls -A /var/lib/clamav)"; \
-    install -d -o clamav -g clamav -m 0750 /var/lib/clamav; \
-    for f in /opt/assessment-signatures/*; do install -o clamav -g clamav -m 0644 "$f" /var/lib/clamav/; done; \
-    CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt /usr/local/bin/freshclam --config-file=/usr/local/etc/freshclam.conf --datadir=/var/lib/clamav; \
-    install -d -m 0755 /tmp/assessment-signatures-new; \
-    for prefix in main daily bytecode; do \
-      n=0; for f in /var/lib/clamav/$prefix.cvd /var/lib/clamav/$prefix.cld; do \
-        if [ -f "$f" ] && [ ! -L "$f" ]; then test -s "$f"; install -o root -g root -m 0444 "$f" /tmp/assessment-signatures-new/; n=$((n+1)); fi; \
-      done; test "$n" -eq 1; \
-    done; chmod 0555 /tmp/assessment-signatures-new; \
-    sha256sum /tmp/assessment-signatures-new/*; \
-    /usr/bin/clamscan --database=/tmp/assessment-signatures-new --version
-USER 65532:65532
-RUN set -eu; \
-    w="$(mktemp -d)"; trap 'rm -rf -- "$w"' EXIT; \
-    printf '%s\n' 'Assessment benign signature freshness probe' > "$w/original"; \
-    /usr/bin/clamscan --database=/tmp/assessment-signatures-new --official-db-only=yes --fail-if-cvd-older-than=1 --alert-exceeds-max=yes --alert-encrypted=yes --alert-macros=yes --max-filesize=32M --max-scansize=128M --max-files=2000 --max-recursion=16 --max-scantime=45000 --no-summary --stdout "$w/original" > "$w/out" 2> "$w/err"; \
-    test ! -s "$w/err"; test "$(cat "$w/out")" = "$w/original: OK"; \
-    printf '%s\n' ASSESSMENT_SCANNER_FRESH_DEFINITIONS=PASS
-
-FROM fixed-base AS assessment-scanner
-USER 0:0
-RUN set -eu; rm -f /opt/assessment-signatures/main.cvd /opt/assessment-signatures/main.cld /opt/assessment-signatures/daily.cvd /opt/assessment-signatures/daily.cld /opt/assessment-signatures/bytecode.cvd /opt/assessment-signatures/bytecode.cld
-COPY --from=updated-definitions --chown=0:0 /tmp/assessment-signatures-new/ /opt/assessment-signatures/
-RUN set -eu; chmod 0555 /opt/assessment-signatures; \
-    node -e 'require("/app/supportWorker.cjs").signatureManifest().then(x=>{if(x.hash==="527f89f6ebc006bc4a21ef8ac1dbd62b46aa430618d000320b2d3e8fd0b2352e")process.exit(1);console.log(JSON.stringify(x))}).catch(()=>process.exit(1))'
+COPY --chown=0:0 scripts/assessment/supportWorker.cjs /app/supportWorker.cjs
+COPY --chown=0:0 scripts/assessment/freshclam-assessment.conf /usr/local/etc/freshclam-assessment.conf
+RUN set -eu; chmod 0444 /app/supportWorker.cjs /usr/local/etc/freshclam-assessment.conf; test -x /usr/local/bin/freshclam; test -x /usr/local/bin/sigtool; test -s /etc/ssl/certs/ca-certificates.crt
 USER 65532:65532
