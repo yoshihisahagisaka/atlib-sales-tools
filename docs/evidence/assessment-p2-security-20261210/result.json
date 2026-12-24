@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-10T15:40:00+09:00",
+  "scope": "P2a migration image candidate only",
+  "official_base": {
+    "image": "gcr.io/distroless/nodejs24-debian13:nonroot",
+    "index_digest": "sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe",
+    "amd64_manifest_digest": "sha256:6bbd086c34ff57d3ab3cfa860cec7da9f92da7ace05129aee319f34d217e3a1d",
+    "cosign_identity": "keyless@distroless.iam.gserviceaccount.com",
+    "cosign_issuer": "https://accounts.google.com",
+    "signature_verified": true,
+    "trivy_version": "0.76.2",
+    "critical": 0,
+    "high": 0,
+    "openssl_fixed_version": "3.5.10-1~deb13u1",
+    "official_sources": [
+      "https://github.com/GoogleContainerTools/distroless",
+      "https://security-tracker.debian.org/tracker/DSA-6682-1",
+      "https://security-tracker.debian.org/tracker/CVE-2026-107494",
+      "https://security-tracker.debian.org/tracker/CVE-2026-124709"
+    ]
+  },
+  "completed_candidate_image": {
+    "reviewed_commit": "1e0d18bf7b97685937dc956e781a682e8b116d66",
+    "local_only": true,
+    "registry_digest": null,
+    "signed": false,
+    "critical": 0,
+    "high": 0,
+    "sbom_sha256": "1556226a4b61eaeec05b427e7e9614cc4ca8b5afb6c7b00a21fe0266a8383493",
+    "manifest_read": "PASS",
+    "default_execution_denial": "P2A_NOT_AUTHORIZED"
+  },
+  "final_package": {
+    "reviewed_commit": "472f1a2",
+    "manifest_git_blob": "9fc523f155e167241dc18600bf96287039ce8800",
+    "manifest_sha256": "83c3028084f8b38cce2518f741bfa197fce52067e0de2beb7250846541551af1",
+    "same_advisory_lock_preflight_migration_postverify": "PASS",
+    "ledger_transition": "38_TO_40",
+    "legacy_role_membership_default_acl_drift": false
+  },
+  "gate": {
+    "base_vulnerability_subgate": "PASS",
+    "candidate_vulnerability_subgate": "PASS_AT_1e0d18b",
+    "registry_signature_provenance_subgate": "NOT_RUN_NO_PUBLICATION_AUTHORITY",
+    "overall_security_gate": "NO_GO"
+  }
+}

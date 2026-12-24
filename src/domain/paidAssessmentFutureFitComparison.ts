@@ -59,6 +59,7 @@ const sourceKinds = new Set([
   'MANAGEMENT_FEEDBACK',
   'CUSTOMER_STATEMENT',
   'CORE_VERIFIED_REFERENCE',
+  'ASSESSMENT_VERIFIED_REFERENCE',
 ]);
 
 const scenarioStates = new Set([
@@ -101,6 +102,7 @@ function validateSource(source: PreparationSourceRef): void {
   if (!sourceKinds.has(source.kind)) {
     throw new TypeError('Invalid source kind');
   }
+  if(source.kind==='ASSESSMENT_VERIFIED_REFERENCE'&&(typeof source.hash!=='string'||!/^[0-9a-f]{64}$/.test(source.hash)))throw new TypeError('Assessment source hash required');
   nonblank(source.id, 'source.id');
   if (!Number.isInteger(source.version) || source.version <= 0) {
     throw new TypeError('Invalid source version');

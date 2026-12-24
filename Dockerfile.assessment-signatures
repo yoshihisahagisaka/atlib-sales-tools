@@ -1,0 +1,7 @@
+# Stable engine overlay. Official signatures are updated by the nonroot worker.
+FROM asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools-assessment-scanner@sha256:b40624acbe2f6150ad73ab74fab2125a16e6b7decb7a54b899cfa3b9e01bad07 AS assessment-scanner
+USER 0:0
+COPY --chown=0:0 scripts/assessment/supportWorker.cjs /app/supportWorker.cjs
+COPY --chown=0:0 scripts/assessment/freshclam-assessment.conf /usr/local/etc/freshclam-assessment.conf
+RUN set -eu; chmod 0444 /app/supportWorker.cjs /usr/local/etc/freshclam-assessment.conf; test -x /usr/local/bin/freshclam; test -x /usr/local/bin/sigtool; test -s /etc/ssl/certs/ca-certificates.crt
+USER 65532:65532

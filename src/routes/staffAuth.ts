@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { Router } from 'express';
 import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
 import type { Config } from '../config';
-import type { StaffAuthService } from '../services/staffAuthService';
+import type { StaffAuthService,StaffVerifiedIdentity } from '../services/staffAuthService';
 import { clearStaffSessionCookie, setStaffSessionCookie } from '../middleware/staffAuth';
 
 const STATE_COOKIE_NAME = 'staff_oauth_state';
@@ -20,6 +20,7 @@ export function createStaffAuthRouter(
   staffAuthService: StaffAuthService,
   config: Pick<Config, 'staffAuth'>,
   isProduction: boolean,
+  dedicated?: {origin:string;workspacePath:string},
 ): Router {
   const router = Router();
   const { googleClientId, googleClientSecret } = config.staffAuth;
@@ -28,7 +29,23 @@ export function createStaffAuthRouter(
   // （固定値だと、sales.atlib.jpと*.run.appのどちらでログイン開始したかでコールバック先がずれ、
   // state Cookieが別ドメインに置かれたことになって検証できなくなる。msp-customer-portalで
   // 2026-08-25に発覚した不具合と同じ問題を最初から回避する）。
-  const resolveRedirectUri = (req: Request): string => `${req.protocol}://${req.get('host')}/auth/callback`;
+  const fixedOrigin=dedicated ? new URL(dedicated.origin) : undefined;
+  if(dedicated&&(!isProduction||fixedOrigin!.protocol!=='https:'||fixedOrigin!.origin!==dedicated.origin||
+    dedicated.workspacePath!=='/admin/assessment-workspace.html'))throw new TypeError('ASSESSMENT_OAUTH_CONFIG_INVALID');
+  const defaultReturnTo=dedicated?.workspacePath??DEFAULT_RETURN_TO;
+  const dedicatedReturnTo=(input:unknown):string=>{
+    if(typeof input!=='string'||!dedicated||!input.startsWith(dedicated.workspacePath)||/[\\\r\n]/.test(input))return defaultReturnTo;
+    try{
+      const url=new URL(input,fixedOrigin);
+      if(url.origin!==fixedOrigin!.origin||url.pathname!==dedicated.workspacePath||url.hash)return defaultReturnTo;
+      const keys=[...url.searchParams.keys()];
+      const id=url.searchParams.get('caseId');
+      if(keys.length===0)return defaultReturnTo;
+      if(keys.length!==1||keys[0]!=='caseId'||!id||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))return defaultReturnTo;
+      return dedicated.workspacePath+'?caseId='+id;
+    }catch{return defaultReturnTo;}
+  };
+  const resolveRedirectUri = (req: Request): string => dedicated ? dedicated.origin+'/auth/callback' : `${req.protocol}://${req.get('host')}/auth/callback`;
 
   const createOAuthClient = (redirectUri: string): OAuth2Client =>
     new OAuth2Client({ clientId: googleClientId, clientSecret: googleClientSecret, redirectUri });
@@ -36,7 +53,7 @@ export function createStaffAuthRouter(
   router.get('/login', async (req, res) => {
     const returnToParam = req.query.returnTo;
     // オープンリダイレクト対策: サイト内の絶対パス（'/'始まり、'//'は除く=プロトコル相対URL対策）のみ許容
-    const returnTo =
+    const returnTo = dedicated ? dedicatedReturnTo(returnToParam) :
       typeof returnToParam === 'string' && returnToParam.startsWith('/admin/') && !/[\\\r\n]/.test(returnToParam)
         ? returnToParam
         : DEFAULT_RETURN_TO;
@@ -105,12 +122,17 @@ export function createStaffAuthRouter(
 
     let email: string | undefined;
     let hostedDomain: string | undefined;
+    let identity:StaffVerifiedIdentity|undefined;
     try {
       const ticket = await oauth2Client.verifyIdToken({ idToken, audience: googleClientId });
       const payload = ticket.getPayload();
       if (payload?.email && payload.email_verified) {
         email = payload.email;
         hostedDomain = payload.hd;
+        // Use only the issuer/subject of the ID token already verified by the
+        // Google OAuth client. No email-domain inference or JIT enrollment.
+        if((payload.iss==='accounts.google.com'||payload.iss==='https://accounts.google.com')&&typeof payload.sub==='string'&&payload.sub.trim()&&payload.sub.length<=255)
+          identity={issuer:'https://accounts.google.com',subject:payload.sub};
       }
     } catch (err) {
       // eslint-disable-next-line no-console
@@ -125,14 +147,18 @@ export function createStaffAuthRouter(
       return;
     }
 
-    const sessionToken = staffAuthService.issueSessionToken({ email });
+    if(dedicated&&!identity){
+      res.status(403).send(errorPage('確認済みGoogleアカウントが必要です。'));
+      return;
+    }
+    const sessionToken = staffAuthService.issueSessionToken({ email,...(identity?{identity}:{}) });
     setStaffSessionCookie(res, sessionToken, isProduction);
-    res.redirect(statePayload.returnTo || DEFAULT_RETURN_TO);
+    res.redirect(dedicated ? dedicatedReturnTo(statePayload.returnTo) : statePayload.returnTo || DEFAULT_RETURN_TO);
   });
 
   router.get('/logout', (_req, res) => {
     clearStaffSessionCookie(res);
-    res.redirect(DEFAULT_RETURN_TO);
+    res.redirect(defaultReturnTo);
   });
 
   return router;

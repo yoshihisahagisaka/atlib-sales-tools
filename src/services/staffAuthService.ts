@@ -6,8 +6,15 @@ export interface StaffOauthStatePayload {
   returnTo: string; // ログイン成功後に戻る画面（/admin/配下の相対パスのみ許容、routes/staffAuth.tsで検証）
 }
 
+export interface StaffVerifiedIdentity {
+  issuer:'https://accounts.google.com';
+  subject:string;
+}
 export interface StaffSessionPayload {
   email: string;
+  // Legacy sessions remain valid for legacy screens only. Assessment's new
+  // scoped authority boundary requires the verified, non-email identity.
+  identity?:StaffVerifiedIdentity;
 }
 
 const OAUTH_STATE_EXPIRES_IN = '10m';
@@ -44,6 +51,11 @@ export class StaffAuthService {
     if (typeof payload === 'string' || payload.purpose !== 'staff_session'
       || typeof payload.email !== 'string' || !payload.email.trim()) {
       throw new Error('Invalid staff session');
+    }
+    if(payload.identity!==undefined){
+      const i=payload.identity;
+      if(!i||typeof i!=='object'||i.issuer!=='https://accounts.google.com'||typeof i.subject!=='string'||!i.subject.trim()||i.subject.length>255)
+        throw new Error('Invalid staff verified identity');
     }
     return payload as StaffSessionPayload;
   }

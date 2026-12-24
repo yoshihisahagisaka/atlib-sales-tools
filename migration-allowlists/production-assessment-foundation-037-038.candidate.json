@@ -1,0 +1,92 @@
+{
+  "status": "CANDIDATE_ONLY_NOT_EXECUTION_APPROVED",
+  "environment": "production",
+  "project": "msp-zabbix",
+  "region": "asia-northeast1",
+  "instance": "msp-customer-portal-db",
+  "database": "sales_tools",
+  "source_revision": "58d89bcc6b7382b79c2767d329d216692e43d699",
+  "release_decision": {
+    "migration_execution_authorized": false,
+    "scope": "Offline preparation and disposable PG16 rehearsal of 037/038 only."
+  },
+  "baseline": {
+    "evidence_sha256": "500845f4e5d83f91635e27e8d083e5935745f060b5ec03f3b7d48f6eb32f76a7",
+    "required_applied_exact": [
+      "001_isms_diagnostic.sql",
+      "002_cost_estimation.sql",
+      "003_market_research_baseline.sql",
+      "004_free_hearing_assessments.sql",
+      "005_kaizen_diagnostics.sql",
+      "006_kaizen_assessments.sql",
+      "007_it_management_diagnosis.sql",
+      "008_it_management_diagnosis_preparation.sql",
+      "009_it_management_diagnosis_workspace.sql",
+      "010_it_management_diagnosis_human_review.sql",
+      "011_it_management_diagnosis_report_feedback.sql",
+      "012_it_management_diagnosis_assessment_handoff.sql",
+      "013_it_management_diagnosis_policy_closure.sql",
+      "014_it_management_diagnosis_restore_reconciliation.sql",
+      "015_management_feedback_decision.sql",
+      "016_assessment_scope_clarifications.sql",
+      "017_infravision_partner_leads.sql",
+      "018_runtime_table_privileges.sql",
+      "018_sales_conversation_intake.sql",
+      "019_diagnosis_hearing_records.sql",
+      "019_web_development_partner_leads.sql",
+      "020_diagnosis_hearing_source_references.sql",
+      "021_diagnosis_report_pdf_artifacts.sql",
+      "022_diagnosis_report_pdf_generation_lease.sql",
+      "023_diagnosis_report_pdf_source_content_hash.sql",
+      "024_diagnosis_public_application_idempotency.sql",
+      "025_business_web_consultation_leads.sql",
+      "026_business_web_consultation_runtime_privileges.sql",
+      "027_free_diagnosis_rule_based_v1.sql",
+      "028_free_diagnosis_current_design_v1_phase1_draft.sql",
+      "029_vs1_report_feedback_shared_artifacts.sql",
+      "030_sales_activity_marketing_attribution.sql",
+      "031_public_customer_self_submission.sql",
+      "032_sales_activity_referral_person_name.sql",
+      "033_free_diagnosis_design_v2_persistence.sql",
+      "034_marketing_initiative_v1.sql",
+      "035_it_management_test_case_designation.sql",
+      "036_test_case_designation_audit_runtime_acl.sql"
+    ],
+    "required_unapplied": [
+      "037_design_v2_paid_assessment_source_handoff.sql",
+      "038_paid_assessment_preparation_selection.sql"
+    ],
+    "migration_role": "sales_tools_migration",
+    "legacy_runtime_role": "sales_tools_app",
+    "expected_legacy_runtime_default_table_acl": "sales_tools_app=arwd/sales_tools_migration",
+    "expected_source_tables": [
+      "it_management_diagnosis_case_v2",
+      "company",
+      "contact",
+      "diagnosis_reports",
+      "management_feedback_decisions"
+    ],
+    "expected_new_tables_absent": [
+      "paid_assessment_source_handoff_v2",
+      "paid_assessment_preparation_selection_v1"
+    ]
+  },
+  "migrations": [
+    {
+      "order": 1,
+      "filename": "037_design_v2_paid_assessment_source_handoff.sql",
+      "git_blob_id": "a79880023c506780ab6eb96b0163170d22f8ad5e",
+      "byte_count": 1956,
+      "sha256": "c71d4d87d2a2ea07fc8f7e63ef90d6fa84681b1fdb5e007fa99dc1ddd1c36f31",
+      "creates": "paid_assessment_source_handoff_v2"
+    },
+    {
+      "order": 2,
+      "filename": "038_paid_assessment_preparation_selection.sql",
+      "git_blob_id": "51d41b12394ae0fbf6249afbe4313cb559767867",
+      "byte_count": 2011,
+      "sha256": "e8b5f4fa5192971459a292fd65d5f966078e1aa40b2c77378b5f97df15eb6399",
+      "creates": "paid_assessment_preparation_selection_v1"
+    }
+  ]
+}

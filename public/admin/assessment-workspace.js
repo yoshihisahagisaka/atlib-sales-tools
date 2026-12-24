@@ -255,7 +255,9 @@ function addCalculator(d,savedLines){
     finally{importBusy=false;load.disabled=false;copy.disabled=!entries.length;}
   });copy.disabled=true;
   transfer.append(load,copy,status);
-  details.append(transfer);
+  if(context.dedicatedAssessmentRuntime){
+    details.append(el('p','専用Assessmentでは保存済み単独見積もりの取り込みは利用できません。簡易見積もりの集計は利用できます。'));
+  }else details.append(transfer);
   d.box.append(details);
   d.budgetRows=rows;
   for(const saved of savedLines)add(null,saved);
@@ -389,6 +391,7 @@ async function save(){
     version=result.saved.version;
     if(sequence===editSequence)dirty=false;
     by('save-status').textContent='保存済み v'+version+(dirty?'（保存後の未保存変更あり）':'');
+    window.dispatchEvent(new Event('assessment-workspace-saved'));
   }catch(e){by('save-status').textContent='保存できません：'+e.message+'。入力内容は保持しています。';}
   finally{saving=false;by('save').disabled=false;}
 }
@@ -619,6 +622,9 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
   if(!caseId){by('status').textContent='案件IDがありません。Assessment準備済みの案件から開いてください。';return;}
   try{
     context=await request(path()+'/context');
+    if(context.dedicatedAssessmentRuntime){
+      for(const link of document.querySelectorAll('a[href="/admin/assessment-work-budget.html"]'))link.remove();
+    }
     setOptions(by('target'),context.targets.map(t=>[t.key,t.label]));
     setOptions(by('area'),[['','すべて'],...Object.entries(areaLabels)]);
     setOptions(by('lens'),[['','すべて'],...Object.entries(lensLabels)]);
@@ -630,5 +636,6 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     by('work-customer').textContent=context.customerLabel||'Assessment案件';by('work-goal').textContent='目指す未来：'+context.preparation.future.statement;
     renderPatterns();renderPlan();showStage(activeStage);by('workspace').hidden=false;
     by('status').textContent='準備情報 v'+context.selection.version+'｜内部検討用'+(context.persistenceEnabled?'':'・未保存');
+    window.dispatchEvent(new Event('assessment-workspace-saved'));
   }catch(e){by('status').textContent='改善設計を開始できません：'+e.message;}
 })();

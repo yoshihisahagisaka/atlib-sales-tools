@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {assertAssessmentCaseAccess,assertLocalAssessmentCaseAccess,type AssessmentCaseAccess,type LocalAssessmentCaseAccess} from './assessmentCaseAccess';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
 import {contentHash} from '../domain/diagnosisReport';
@@ -56,6 +57,42 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
     const result=await client.query<Row>(`SELECT ${columns} FROM paid_assessment_workspace_draft_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[saved.handoffId]);
     return result.rows[0]?decode(result.rows[0],saved):null;
   }
+  /** Formal server candidate: source selection and workspace are loaded on
+   * the same authorized client, after the existing case lock. Never route
+   * body identity or stored review status can supply authority. */
+  async readAuthorizedSnapshot(client:PoolClient,access:AssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,
+    expected:{selectionId:string;selectionVersion:number;workspaceVersion:number;workspaceHash:string}){
+    const operation=access.permission;
+    if(operation!=='WORK_READ'&&operation!=='EVIDENCE_REVIEW'&&operation!=='DELIVERABLE_GENERATE'&&operation!=='DELIVERABLE_APPROVE_INTERNAL'&&operation!=='DELIVERABLE_RECONCILE'&&!(operation==='DELIVERABLE_RELEASE'&&access.tenant_id===null))
+      throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    assertAssessmentCaseAccess(client,access,operation);
+    const revision=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      workspaceVersion:z.number().int().positive(),workspaceHash:z.string().regex(/^[0-9a-f]{64}$/)}).strict().parse(expected);
+    const view=await preparation.readAuthorizedLatest(client,access);
+    const {saved}=prepared(view);
+    if(saved.sourceCaseId!==access.case_id||saved.id!==revision.selectionId||saved.version!==revision.selectionVersion)
+      throw new WorkspaceDraftError(409,'PREPARATION_STALE');
+    const workspace=await this.prior(client,saved);
+    if(!workspace||workspace.version!==revision.workspaceVersion||contentHash(workspace.snapshot)!==revision.workspaceHash)
+      throw new WorkspaceDraftError(409,'WORKSPACE_VERSION_CONFLICT');
+    return {view,workspace};
+  }
+  /** Server-derived revision for the existing editor. No client hash needed
+   * for discovery; later formal writes still require the exact returned hash. */
+  async readAuthorizedCurrent(client:PoolClient,access:AssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,
+    expected:{selectionId:string;selectionVersion:number;workspaceVersion:number}){
+    assertAssessmentCaseAccess(client,access,'WORK_READ');
+    const revision=z.object({selectionId:z.string().uuid(),selectionVersion:z.number().int().positive(),
+      workspaceVersion:z.number().int().positive()}).strict().parse(expected);
+    const view=await preparation.readAuthorizedLatest(client,access),{saved}=prepared(view);
+    if(saved.sourceCaseId!==access.case_id||saved.id!==revision.selectionId||saved.version!==revision.selectionVersion)
+      throw new WorkspaceDraftError(409,'PREPARATION_STALE');
+    const workspace=await this.prior(client,saved);
+    if(!workspace||workspace.version!==revision.workspaceVersion)throw new WorkspaceDraftError(409,'WORKSPACE_VERSION_CONFLICT');
+    return {view,workspace,workspaceHash:contentHash(workspace.snapshot)};
+  }
   async latest(caseId:string,actor:string){
     return this.preparation.withLockedLatest(caseId,actor,async(client,view)=>{
       const {saved}=prepared(view);return this.prior(client,saved);
@@ -66,6 +103,11 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
     if(!parsed.success)throw new WorkspaceDraftError(400,'INVALID_WORKSPACE');
     const value=parsed.data,current=await this.master.list();
     return this.preparation.withLockedLatest(caseId,actor,async(client,view)=>{
+      return this.saveLocked(client,view,actor,value,current);
+    });
+  }
+  private async saveLocked(client:PoolClient,view:PreparationSelectionView,actor:string,value:WorkspaceWrite,
+    current:Awaited<ReturnType<AssessmentWorkMasterStore['list']>>){
       const {saved,preparation}=prepared(view);
       if(saved.id!==value.selectionId||saved.version!==value.selectionVersion)
         throw new WorkspaceDraftError(409,'PREPARATION_STALE');
@@ -84,10 +126,13 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
         [randomUUID(),saved.sourceCaseId,saved.handoffId,saved.id,saved.version,value.expectedVersion+1,JSON.stringify(snapshot),hash,actor]);
       if(!result.rows[0])throw new WorkspaceDraftError(409,'WORKSPACE_WRITE_FAILED');
       return decode(result.rows[0],saved);
-    });
   }
   async rebindCandidate(caseId:string,actor:string){
     return this.preparation.withLockedLatest(caseId,actor,async(client,view)=>{
+      return this.rebindCandidateLocked(client,view);
+    });
+  }
+  private async rebindCandidateLocked(client:PoolClient,view:PreparationSelectionView){
       const {saved,preparation}=prepared(view);
       const result=await client.query<Row>(`SELECT ${columns} FROM paid_assessment_workspace_draft_v1 WHERE handoff_id=$1 ORDER BY version DESC LIMIT 1`,[saved.handoffId]);
       const row=result.rows[0];
@@ -105,13 +150,17 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
       return {saved:prior,priorItems:[...sections].map(([id,value])=>({id,sections:[...value],summary:summaries.get(id)??null})),
         currentPreparationItems:[...preparation.confirmed,...preparation.toConfirm,...preparation.unknownWithoutAction]
           .map(item=>({id:item.id,topic:item.topic,purpose:item.purpose,state:item.state}))};
-    });
   }
   async rebind(caseId:string,actor:string,input:WorkspaceRebindInput){
     const parsed=workspaceRebindSchema.safeParse(input);
     if(!parsed.success)throw new WorkspaceDraftError(400,'INVALID_REBIND');
     const value=parsed.data;
     return this.preparation.withLockedLatest(caseId,actor,async(client,view)=>{
+      return this.rebindLocked(client,view,actor,value,()=>this.master.list());
+    });
+  }
+  private async rebindLocked(client:PoolClient,view:PreparationSelectionView,actor:string,value:WorkspaceRebindInput,
+    listPatterns:()=>ReturnType<AssessmentWorkMasterStore['list']>){
       const {saved,preparation}=prepared(view);
       if(saved.id!==value.selectionId||saved.version!==value.selectionVersion)
         throw new WorkspaceDraftError(409,'PREPARATION_STALE');
@@ -128,7 +177,7 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
       try{rebound=rebindWorkspaceDraft(previous.snapshot,preparation,value.mappings);}
       catch{throw new WorkspaceDraftError(400,'INVALID_REBIND_REFERENCES');}
       let snapshot:WorkspaceSnapshot;
-      try{snapshot=buildWorkspaceSnapshot(rebound.draft,preparation,await this.master.list(),previous.snapshot.patterns);}
+      try{snapshot=buildWorkspaceSnapshot(rebound.draft,preparation,await listPatterns(),previous.snapshot.patterns);}
       catch{throw new WorkspaceDraftError(400,'INVALID_WORKSPACE_REFERENCES');}
       const clock=await client.query<{now:Date|string}>('SELECT now() AS now');
       const recordedAt=new Date(clock.rows[0]!.now).toISOString();
@@ -154,6 +203,41 @@ export class AssessmentWorkspaceDraftRepo implements WorkspaceDraftStore{
         [randomUUID(),saved.sourceCaseId,saved.handoffId,saved.id,saved.version,next,JSON.stringify(snapshot),hash,actor]);
       if(!inserted.rows[0])throw new WorkspaceDraftError(409,'WORKSPACE_WRITE_FAILED');
       return {saved:decode(inserted.rows[0],saved),issues:rebound.issues,reviewCarryForward:false as const};
-    });
+  }
+  async latestAuthorized(client:PoolClient,access:LocalAssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>){
+    if(access.permission!=='WORK_READ'&&access.permission!=='DELIVERABLE_GENERATE')
+      throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    assertLocalAssessmentCaseAccess(client,access,access.permission);
+    const {saved}=prepared(await preparation.readAuthorizedLatest(client,access));
+    if(saved.sourceCaseId!==access.case_id)throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    return this.prior(client,saved);
+  }
+  async saveAuthorized(client:PoolClient,access:LocalAssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,input:WorkspaceWrite,
+    listPatterns:()=>ReturnType<AssessmentWorkMasterStore['list']>){
+    assertLocalAssessmentCaseAccess(client,access,'WORK_WRITE');
+    const parsed=workspaceWriteSchema.safeParse(input);
+    if(!parsed.success)throw new WorkspaceDraftError(400,'INVALID_WORKSPACE');
+    const view=await preparation.readAuthorizedLatest(client,access);
+    if(prepared(view).saved.sourceCaseId!==access.case_id)throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    return this.saveLocked(client,view,access.principal_id,parsed.data,await listPatterns());
+  }
+  async rebindCandidateAuthorized(client:PoolClient,access:LocalAssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>){
+    assertLocalAssessmentCaseAccess(client,access,'WORK_READ');
+    const view=await preparation.readAuthorizedLatest(client,access);
+    if(prepared(view).saved.sourceCaseId!==access.case_id)throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    return this.rebindCandidateLocked(client,view);
+  }
+  async rebindAuthorized(client:PoolClient,access:LocalAssessmentCaseAccess,
+    preparation:Pick<PaidAssessmentPreparationSelectionRepo,'readAuthorizedLatest'>,input:WorkspaceRebindInput,
+    listPatterns:()=>ReturnType<AssessmentWorkMasterStore['list']>){
+    assertLocalAssessmentCaseAccess(client,access,'WORK_WRITE');
+    const parsed=workspaceRebindSchema.safeParse(input);
+    if(!parsed.success)throw new WorkspaceDraftError(400,'INVALID_REBIND');
+    const view=await preparation.readAuthorizedLatest(client,access);
+    if(prepared(view).saved.sourceCaseId!==access.case_id)throw new WorkspaceDraftError(403,'ASSESSMENT_OPERATION_ACCESS_DENIED');
+    return this.rebindLocked(client,view,access.principal_id,parsed.data,listPatterns);
   }
 }

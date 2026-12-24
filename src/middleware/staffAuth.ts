@@ -1,11 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { StaffAuthService } from '../services/staffAuthService';
+import type { StaffAuthService,StaffVerifiedIdentity } from '../services/staffAuthService';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       staffEmail?: string;
+      staffIdentity?:StaffVerifiedIdentity;
     }
   }
 }
@@ -27,6 +28,7 @@ export function requireStaffAuth(staffAuthService: StaffAuthService) {
     try {
       const payload = staffAuthService.verifySessionToken(token);
       req.staffEmail = payload.email;
+      req.staffIdentity = payload.identity;
       next();
     } catch {
       denyOrRedirect(req, res);
