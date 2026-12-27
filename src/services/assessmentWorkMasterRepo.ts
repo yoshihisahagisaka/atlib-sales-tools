@@ -40,9 +40,10 @@ export interface AssessmentWorkMasterStore {
 }
 export class AssessmentWorkMasterRepo implements AssessmentWorkMasterStore {
   constructor(private readonly pool:Pool){}
-  async list():Promise<WorkPattern[]>{
+  async list():Promise<WorkPattern[]>{return this.listWithClient(this.pool);}
+  async listWithClient(db:Pick<Pool,'query'>|PoolClient):Promise<WorkPattern[]>{
     const current=new Map(loadWorkPatternSeed().map(p=>[p.id,p]));
-    const result=await this.pool.query<Row>(
+    const result=await db.query<Row>(
       'SELECT DISTINCT ON (pattern_id) pattern_id,revision,pattern_json,created_by_user_id,created_at FROM paid_assessment_work_pattern_revision_v1 ORDER BY pattern_id,revision DESC');
     for(const row of result.rows){
       const p=mapRow(row);const seed=current.get(p.id);

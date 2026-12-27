@@ -4,13 +4,20 @@ export type PreparationSourceKind =
   | 'FREE_DIAGNOSIS_REPORT'
   | 'MANAGEMENT_FEEDBACK'
   | 'CUSTOMER_STATEMENT'
-  | 'CORE_VERIFIED_REFERENCE';
+  | 'CORE_VERIFIED_REFERENCE'
+  | 'ASSESSMENT_VERIFIED_REFERENCE';
 
 export interface PreparationSourceRef {
   kind: PreparationSourceKind;
   id: string;
   version: number;
   hash?: string;
+}
+
+/** Local provenance is never a Core identity. Local references require a
+ * hash and a separate authenticated case-scoped confirmation check. */
+export function isVerifiedPreparationSource(source:PreparationSourceRef):boolean{
+  return source.kind==='CORE_VERIFIED_REFERENCE'||(source.kind==='ASSESSMENT_VERIFIED_REFERENCE'&&typeof source.hash==='string'&&/^[0-9a-f]{64}$/.test(source.hash));
 }
 
 export interface PreparationItem {
@@ -54,6 +61,7 @@ const sourceKinds = new Set<PreparationSourceKind>([
   'MANAGEMENT_FEEDBACK',
   'CUSTOMER_STATEMENT',
   'CORE_VERIFIED_REFERENCE',
+  'ASSESSMENT_VERIFIED_REFERENCE',
 ]);
 const states = new Set<PreparationItem['state']>([
   'VERIFIED_REFERENCE',
@@ -83,6 +91,7 @@ function requireHash(value: unknown, field: string): asserts value is string {
 function validateSource(source: PreparationSourceRef, field: string): void {
   if (!source || typeof source !== 'object') throw new TypeError(`${field} must be an object`);
   if (!sourceKinds.has(source.kind)) throw new TypeError(`${field}.kind is invalid`);
+  if(source.kind==='ASSESSMENT_VERIFIED_REFERENCE')requireHash(source.hash, `${field}.hash`);
   requireNonblank(source.id, `${field}.id`);
   requireVersion(source.version, `${field}.version`);
   if (source.hash !== undefined) requireHash(source.hash, `${field}.hash`);
@@ -145,7 +154,7 @@ export function preparePaidAssessment(input: PreparationInput): PreparationOutpu
     requireNonblank(item.purpose, `item ${item.id}.purpose`);
     validateSource(item.source, `item ${item.id}.source`);
     if (!states.has(item.state)) throw new TypeError(`item.state is invalid: ${String(item.state)}`);
-    if (item.state === 'VERIFIED_REFERENCE' && item.source.kind !== 'CORE_VERIFIED_REFERENCE') {
+    if (item.state === 'VERIFIED_REFERENCE' && !isVerifiedPreparationSource(item.source)) {
       throw new TypeError(`verified item ${item.id} requires a CORE_VERIFIED_REFERENCE source`);
     }
     if (item.confirmation !== undefined) {

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Pool } from 'pg';
 import { chromium } from 'playwright';
@@ -206,23 +208,35 @@ export function renderApprovedDesignV2ReportHtml(content: DesignV2ReportContent)
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"><title>IT経営KAIZEN 診断結果レポート</title><style>${css}</style></head><body><main class="report-editor-shell"><article class="report-document">${cover}${page(2, staticIntroduction(assets), 'report-introduction-document')}${page(3, detail(future), 'report-future-page')}${page(4, detail(current), 'report-current-page')}${page(5, `${detail(lenses)}${interpretationBlock(...interpretation.lenses)}`, 'report-improvement-page')}${page(6, `${detail(unknowns)}${interpretationBlock(...interpretation.unknowns)}`, 'report-unknowns-page')}${page(7, `${factsHtml}${interpretationBlock(...interpretation.facts)}`, 'report-facts-page')}${page(8, nextDecision(), 'report-next-decision-document')}</article></main></body></html>`;
 }
 
-export async function renderApprovedDesignV2ReportPdf(html: string): Promise<Buffer> {
-  const browser = await chromium.launch({ headless: true });
+export async function renderApprovedDesignV2ReportPdf(html: string, options?: {staticOffline:true}): Promise<Buffer> {
+  const restricted=options?.staticOffline===true;
+  const profile=restricted?await mkdtemp(path.join(tmpdir(),'assessment-html-pdf-')):undefined;
   try {
-    const context = await browser.newContext();
-    await context.route('**/*', route => /^https?:/i.test(route.request().url()) ? route.abort() : route.continue());
-    const page = await context.newPage();
-    await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
-    await page.emulateMedia({ media: 'print' });
-    let timeout: NodeJS.Timeout | undefined;
-    const pdf = Buffer.from(await Promise.race([
-      page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true }),
-      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('DESIGN_V2_PDF_TIMEOUT')), 60_000); }),
-    ]).finally(() => { if (timeout) clearTimeout(timeout); }));
-    if (pdf.length < 1_000 || pdf.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('DESIGN_V2_PDF_INVALID_OUTPUT');
-    return pdf;
+    // Preserve the existing free-diagnosis behavior. The Assessment path
+    // accepts only server-generated escaped HTML, with an isolated profile,
+    // no inherited application credentials, and no sandbox-disabled fallback.
+    const browser = await chromium.launch(restricted?{
+      headless:true,chromiumSandbox:true,timeout:30_000,
+      env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:profile!,TMPDIR:profile!,XDG_CACHE_HOME:profile!,XDG_CONFIG_HOME:profile!,LANG:'C.UTF-8'},
+    }:{headless:true});
+    try {
+      const context = await browser.newContext(restricted?{javaScriptEnabled:false,acceptDownloads:false,serviceWorkers:'block',offline:true}:{});
+      await context.route('**/*', route => restricted||/^https?:/i.test(route.request().url()) ? route.abort() : route.continue());
+      const page = await context.newPage();
+      await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
+      await page.emulateMedia({ media: 'print' });
+      let timeout: NodeJS.Timeout | undefined;
+      const pdf = Buffer.from(await Promise.race([
+        page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true }),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('DESIGN_V2_PDF_TIMEOUT')), 60_000); }),
+      ]).finally(() => { if (timeout) clearTimeout(timeout); }));
+      if (pdf.length < 1_000 || pdf.subarray(0, 5).toString('ascii') !== '%PDF-') throw new Error('DESIGN_V2_PDF_INVALID_OUTPUT');
+      return pdf;
+    } finally {
+      await browser.close();
+    }
   } finally {
-    await browser.close();
+    if(profile)await rm(profile,{recursive:true,force:true});
   }
 }
 

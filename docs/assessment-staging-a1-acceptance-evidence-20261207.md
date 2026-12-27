@@ -1,0 +1,14 @@
+# Staging A1 actual execution evidence — 2026-12-07 JST
+Status: A1 PASS, based on owner-provided authenticated Cloud Shell transcript. No independent live GCP access in ChatGPT.
+Approval: docs/assessment-staging-a1-execution-approved-20261207.md at 3c90d94b54e14e9368a17bbb69bea0c22b5786fe.
+Runbook SHA256 995ba110a9cfdc6f938d99649235e10543f360a09da3d4a6d68e2fa2b4fc8560 verified by operator.
+Project msp-zabbix / 135863453696, asia-northeast1. PREFLIGHT_ENVIRONMENT_PASS: sales-tools-staging-p228, sales-tools-staging-db. Exact three resources confirmed absent before creation.
+## Actual resulting resources
+- msp-zabbix-assessment-staging-originals-an1: STANDARD, ASIA-NORTHEAST1, projectNumber 135863453696, PAP enforced, UBLA true, lifecycleRuleCount 0, retentionPolicy null, softDeletePolicy 604800 seconds, effectiveTime 2026-12-07T03:34:10.256Z.
+- msp-zabbix-assessment-staging-deliverables-an1: same settings, softDeletePolicy effectiveTime 2026-12-07T03:34:12.894Z.
+- assessment-scanner-staging@msp-zabbix.iam.gserviceaccount.com: project msp-zabbix, uniqueId 116860411768979485798, disabled false, user-managed keys 0.
+Final: A1_PASS: two private buckets and one scanner SA verified. SECURITY_GATE=NO_GO.
+No explicit IAM binding, key creation, migration, deployment or object upload performed. Do not repeat A1. Default seven-day soft delete is distinct from lifecycle deletion or retention lock and was left unchanged. No effective IAM denial claim; inherited permissions and existing bindings are A2.
+## Next A2 read-only gate
+Inspect exact bucket IAM v3 policies, project/ancestor policies, scanner and runtime SA policies, role definitions (including custom roles, inherited roles and group/conditional grants), and effective object permissions with existing approved IAM-analysis/Policy Troubleshooter tools where available. Do not enable APIs or impersonate accounts or grant roles solely for audit without explicit authorization. Missing access/conditional unknown is STOP for effective-denial acceptance, not absence. Limit output to policy evidence necessary for these two identities and public/external exposure, do not disclose unrelated principals or credentials. 
+Propose exact least privilege project custom role definitions: runtime storage.objects.create/get, scanner storage.objects.get; bucket bindings only to own staging namespaces. Check existing roles and reuse exact compatible approved roles rather than create duplicates. Need separate approval of actual role creation/binding diff and rollback. Project/ancestor permissions must not silently bypass the boundary; no change to existing shared roles without separate impact review/approval. No production binding, DB, Registry, Deploy, Merge, customer submission or security exception. Continue pending customer release candidate verification independently.

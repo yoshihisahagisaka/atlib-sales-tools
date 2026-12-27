@@ -1,3 +1,4 @@
+import {isVerifiedPreparationSource} from './paidAssessmentPreparation';
 import type { PreparationSourceRef } from './paidAssessmentPreparation';
 import {
   buildScenarioPlans,
@@ -155,6 +156,7 @@ const sourceKinds = new Set<PreparationSourceRef['kind']>([
   'MANAGEMENT_FEEDBACK',
   'CUSTOMER_STATEMENT',
   'CORE_VERIFIED_REFERENCE',
+  'ASSESSMENT_VERIFIED_REFERENCE',
 ]);
 const gapStates = new Set<GapReviewState>([
   'CONFIRMED_DIFFERENCE',
@@ -203,6 +205,7 @@ function requireNonblank(value: unknown, field: string): asserts value is string
 function validateSource(source: PreparationSourceRef, field: string): void {
   if (!source || typeof source !== 'object') throw new TypeError(`${field} must be an object`);
   if (!sourceKinds.has(source.kind)) throw new TypeError(`${field}.kind is invalid`);
+  if(source.kind==='ASSESSMENT_VERIFIED_REFERENCE'&&(typeof source.hash!=='string'||!/^[0-9a-f]{64}$/.test(source.hash)))throw new TypeError('Assessment source hash required');
   requireNonblank(source.id, `${field}.id`);
   if (!Number.isInteger(source.version) || source.version <= 0) {
     throw new TypeError(`${field}.version must be a positive integer`);
@@ -305,7 +308,7 @@ export function buildPaidAssessmentDeliverableProjection(
     }
     if (
       statement.kind === 'VERIFIED_FACT_REFERENCE'
-      && !statement.sourceRefs.some(source => source.kind === 'CORE_VERIFIED_REFERENCE')
+      && !statement.sourceRefs.some(isVerifiedPreparationSource)
     ) {
       throw new TypeError(`statement ${statement.id} VERIFIED_FACT_REFERENCE requires CORE_VERIFIED_REFERENCE`);
     }

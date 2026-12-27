@@ -1,0 +1,29 @@
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+# WSC is vendored unchanged from its completed main branch.  It remains an
+# ES module because the approved engine is shared verbatim; only the Sales
+# Tools adapter is TypeScript.
+RUN npm run build \
+    && mkdir -p dist/wsc/vendor/tools \
+    && cp -R src/wsc/vendor/tools/wsc-vs1 dist/wsc/vendor/tools/ \
+    && cp -R src/wsc/vendor/tools/wsc-phase2a dist/wsc/vendor/tools/ \
+    && cp -R src/wsc/vendor/tools/wsc-phase2b dist/wsc/vendor/tools/ \
+    && cp -R src/wsc/vendor/tools/wsc-phase2c dist/wsc/vendor/tools/
+
+# FreshClam receipt-only Runtime delta on the previously inspected exact Image.
+# Compile from canonical source using the existing build stage; do not refresh
+# OS/browser/npm runtime packages or the shared Runtime/Migration targets.
+FROM asia-northeast1-docker.pkg.dev/msp-zabbix/cloud-run-source-deploy/sales-tools-assessment-private-runtime@sha256:ebbadcce8db60547650a6bbfe1dd26249dc1c64f0a439c25ae74a9358cf421fa AS assessment-private-runtime-freshclam
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+USER 0:0
+COPY --from=build --chown=0:0 /app/dist/assessmentServer.js /app/dist/assessmentServer.js
+COPY --from=build --chown=0:0 /app/dist/assessmentServer.js.map /app/dist/assessmentServer.js.map
+COPY --from=build --chown=0:0 /app/dist/services/assessmentSupportTransport.js /app/dist/services/assessmentSupportTransport.js
+COPY --from=build --chown=0:0 /app/dist/services/assessmentSupportTransport.js.map /app/dist/services/assessmentSupportTransport.js.map
+RUN chmod 0444 /app/dist/assessmentServer.js /app/dist/assessmentServer.js.map /app/dist/services/assessmentSupportTransport.js /app/dist/services/assessmentSupportTransport.js.map
+USER 65532:65532

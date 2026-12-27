@@ -15,6 +15,18 @@ export const deliverableArtifactSchema=z.object({
     actor:identity,at:z.string().datetime(),reason:z.string().trim().min(1).max(2000).nullable()}).strict()).max(100),
 }).strict();
 export type DeliverableArtifact=z.infer<typeof deliverableArtifactSchema>;
+export const CUSTOMER_PDF_APPROVAL_REASON='顧客向けPDFの内容・開示範囲・表示を確認済み';
+export const CUSTOMER_PDF_SELF_APPROVAL_PREFIX=CUSTOMER_PDF_APPROVAL_REASON+' / SELF_APPROVAL: ';
+export function sameDeliverableActor(a:string,b:string):boolean{return a.trim().toLowerCase()===b.trim().toLowerCase();}
+export function isCustomerPdfSelfApprovalReason(reason:string|null|undefined):boolean{
+  return typeof reason==='string'&&reason.length<=2000&&reason.startsWith(CUSTOMER_PDF_SELF_APPROVAL_PREFIX)&&
+    reason.slice(CUSTOMER_PDF_SELF_APPROVAL_PREFIX.length).trim().length>0;
+}
+export function isApprovedCustomerPdf(artifact:DeliverableArtifact):boolean{
+  const approval=artifact.events.at(-1);
+  return artifact.format==='PDF'&&artifact.status==='INTERNALLY_APPROVED'&&approval?.action==='APPROVED_INTERNAL'&&
+    (sameDeliverableActor(approval.actor,artifact.generatedBy)?isCustomerPdfSelfApprovalReason(approval.reason):approval.reason===CUSTOMER_PDF_APPROVAL_REASON);
+}
 export const deliverableReviewActionSchema=z.object({
   action:z.enum(['RETURN','APPROVE_INTERNAL']),reason:z.string().trim().min(1).max(2000).nullable(),
   expectedVersion:z.number().int().positive(),expectedArtifactSha256:hash,
@@ -40,11 +52,16 @@ function stateFromEvents(artifact:DeliverableArtifact):DeliverableArtifact['stat
     if(event.action==='RETURNED'){
       if(state!=='INTERNAL_REVIEW'||!event.reason)throw new TypeError('Invalid return transition');state='RETURNED';
     }else if(event.action==='APPROVED_INTERNAL'){
-      if(state!=='INTERNAL_REVIEW')throw new TypeError('Invalid approval transition');state='INTERNALLY_APPROVED';
+      if(state!=='INTERNAL_REVIEW'||!artifact.evidenceReviewHash||!artifact.optionScenarioReviewHash||
+         (sameDeliverableActor(event.actor,artifact.generatedBy)&&(artifact.format!=='PDF'||!isCustomerPdfSelfApprovalReason(event.reason)))||
+         (!sameDeliverableActor(event.actor,artifact.generatedBy)&&event.reason?.startsWith(CUSTOMER_PDF_SELF_APPROVAL_PREFIX)))throw new TypeError('Invalid approval transition');state='INTERNALLY_APPROVED';
     }else state='SUPERSEDED';
   });
   if(state!==artifact.status)throw new TypeError('Deliverable status/event mismatch');
   return state;
+}
+export function validateStoredDeliverableArtifact(input:unknown):DeliverableArtifact{
+  const artifact=deliverableArtifactSchema.parse(input);stateFromEvents(artifact);return artifact;
 }
 function verifyArtifactBinding(artifact:DeliverableArtifact,authority:DeliverableReviewAuthority,bytes:Uint8Array){
   if(createHash('sha256').update(bytes).digest('hex')!==artifact.artifactSha256)throw new TypeError('Deliverable bytes mismatch');
@@ -73,6 +90,12 @@ export function reviewDeliverableArtifact(input:DeliverableArtifact,action:Deliv
   if(artifact.status==='SUPERSEDED')throw new TypeError('Superseded deliverable cannot be reviewed');
   const permission=command.action==='RETURN'?'DELIVERABLE_RETURN':'DELIVERABLE_APPROVE_INTERNAL';
   if(!authority.permissions.includes(permission))throw new TypeError('Deliverable review permission denied');
+  if(command.action==='APPROVE_INTERNAL'){
+    const self=sameDeliverableActor(authority.authenticatedActor,artifact.generatedBy);
+    if(self&&(artifact.format!=='PDF'||!isCustomerPdfSelfApprovalReason(command.reason)))
+      throw new TypeError('Deliverable author cannot approve own artifact without customer PDF self-approval reason');
+    if(!self&&command.reason?.startsWith(CUSTOMER_PDF_SELF_APPROVAL_PREFIX))throw new TypeError('Invalid self-approval actor');
+  }
   if(command.action==='RETURN'&&!command.reason)throw new TypeError('Return reason required');
   if(artifact.status!=='INTERNAL_REVIEW')throw new TypeError('Deliverable is not reviewable');
   verifyNextEventTime(artifact,authority.serverAt);

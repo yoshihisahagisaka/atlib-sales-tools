@@ -43,7 +43,10 @@ export interface PaidAssessmentExecutiveSlidesDraft {
 const MIME_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const INTERNAL_STATUS = '内部確認用・未承認';
 // Japanese glyph shapes must not depend on a CJK regional font fallback.
-const JAPANESE_FONT = 'Noto Sans CJK JP';
+// Use the Office family name installed by the official Windows Noto package.
+// `Noto Sans CJK JP` is a distinct Linux package name and PowerPoint did not
+// substitute it reliably, producing missing-glyph boxes despite valid ja-JP runs.
+const JAPANESE_FONT = 'Noto Sans JP';
 const JAPANESE_LANGUAGE = 'ja-JP';
 const MAX_SLIDES = 40;
 const MAX_STATEMENTS_PER_SLIDE = 4;

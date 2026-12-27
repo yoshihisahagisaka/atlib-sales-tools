@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {customerReleaseAllowed,reviewDeliverableArtifact,supersedeDeliverableArtifact,type DeliverableArtifact,type DeliverableReviewAuthority} from '../src/domain/paidAssessmentDeliverableReview';
+import {CUSTOMER_PDF_SELF_APPROVAL_PREFIX,isApprovedCustomerPdf,validateStoredDeliverableArtifact,customerReleaseAllowed,reviewDeliverableArtifact,supersedeDeliverableArtifact,type DeliverableArtifact,type DeliverableReviewAuthority} from '../src/domain/paidAssessmentDeliverableReview';
 
 const bytes=new TextEncoder().encode('synthetic deliverable');
 const byteHash=createHash('sha256').update(bytes).digest('hex');
@@ -53,7 +53,30 @@ test('rejects forged event order, status projection and client-like timestamps',
 test('SQL event serialization preserves least-privilege runtime INSERT',()=>{
   const sql=readFileSync(join(process.cwd(),'prototypes/paid-assessment-work-tool/deliverable-review.sql'),'utf8');
   assert.match(sql,/validate_assessment_deliverable_event\(\)\s*\nRETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog/);
-  assert.match(sql,/FROM public\.paid_assessment_deliverable_artifact_v1 WHERE id=NEW\.artifact_id FOR UPDATE/);
+  assert.match(sql,/pg_advisory_xact_lock\(pg_catalog\.hashtextextended\('assessment-artifact:' \|\| NEW\.artifact_id::TEXT, 0\)\)/);
+  assert.match(sql,/FROM public\.paid_assessment_deliverable_artifact_v1 WHERE id=NEW\.artifact_id;/);
+  assert.doesNotMatch(sql,/WHERE id=NEW\.artifact_id FOR UPDATE/);
   assert.match(sql,/REVOKE ALL ON FUNCTION public\.validate_assessment_deliverable_event\(\) FROM PUBLIC/);
   assert.match(sql,/-- No grants: R6 role\/ACL and customer release authority remain approval gates\./);
+});
+
+test('author and internal approver are separated even if a permission is presented',()=>{
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),{action:'APPROVE_INTERNAL',reason:null,expectedVersion:3,expectedArtifactSha256:byteHash},
+    {...authority(),authenticatedActor:'Consultant@example.test'},bytes),/author cannot approve/);
+});
+
+test('authorized customer PDF self-approval requires a reason; history binds actor and reason',()=>{
+  const pdf:DeliverableArtifact={...artifact(),format:'PDF'};
+  const self={...authority(),authenticatedActor:pdf.generatedBy};
+  const command={action:'APPROVE_INTERNAL' as const,expectedVersion:3,expectedArtifactSha256:byteHash,reason:CUSTOMER_PDF_SELF_APPROVAL_PREFIX+'責任者による確認'};
+  assert.throws(()=>reviewDeliverableArtifact(pdf,{...command,reason:null},self,bytes),/author cannot approve/);
+  assert.throws(()=>reviewDeliverableArtifact(pdf,{...command,reason:CUSTOMER_PDF_SELF_APPROVAL_PREFIX+' '},self,bytes),/author cannot approve/);
+  assert.throws(()=>reviewDeliverableArtifact(pdf,command,{...self,permissions:[]},bytes),/permission/);
+  assert.throws(()=>reviewDeliverableArtifact(pdf,command,authority(),bytes),/self-approval actor/);
+  assert.throws(()=>reviewDeliverableArtifact(artifact(),command,self,bytes),/author cannot approve/);
+  const approved=reviewDeliverableArtifact(pdf,command,self,bytes);
+  assert.equal(approved.status,'INTERNALLY_APPROVED');
+  assert.deepEqual(approved.events.at(-1),{sequence:2,action:'APPROVED_INTERNAL',actor:pdf.generatedBy,at:self.serverAt,reason:command.reason});
+  assert.equal(isApprovedCustomerPdf(validateStoredDeliverableArtifact(approved)),true);
+  assert.equal(customerReleaseAllowed(approved),false);
 });

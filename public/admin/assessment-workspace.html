@@ -2,7 +2,8 @@
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>改善設計 Work | IT経営KAIZEN</title>
 <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/admin/assessment-workspace.css">
-<script defer src="/admin/assessment-workspace.js"></script></head>
+<script defer src="/admin/assessment-workspace.js"></script>
+<script defer src="/admin/assessment-formal-panel.js"></script></head>
 <body><main class="page work-page"><h1>改善設計 Work</h1>
 <p class="work-warning" id="warning">内部検討用プレビュー。保存・顧客決定・納品は行いません。画面を閉じると入力内容は失われます。</p>
 <p id="status" role="status" aria-live="polite">読込中</p>
@@ -24,7 +25,7 @@
 <button type="button" id="scenario-calculate">年度別予算を比較</button><p id="scenario-status" role="status" aria-live="polite"></p>
 <div id="scenario-comparison" style="overflow-x:auto"></div></section>
 <section class="card" id="work-review"><h2>5. 審査準備</h2><p>改善案の関連調査・原因仮説、シナリオの経営方針と年度別の到達状態を入力し、保存してください。ここでは根拠確認の不足を整理します。確認済みFACT・ACT承認・顧客提出の判定は行いません。</p>
-<button type="button" id="review-check" hidden>審査準備を確認</button><p id="review-status" role="status" aria-live="polite"></p><div id="review-results"></div></section>
+<button type="button" id="review-check" hidden>審査準備を確認</button><p id="review-status" role="status" aria-live="polite"></p><div id="review-results"></div><div id="formal-panel" hidden></div></section>
 <section class="card" id="work-output"><h2>6. 成果物の内部確認</h2>
 <p>保存済みの改善案とシナリオから内部確認用の改善計画書とプレゼンテーションを作成します。費用は未審査の試算です。顧客提出不可。調査メモ・マスタの内部判断ポイントは転記しません。</p>
 <button type="button" id="output-word" hidden>改善計画書（Word）</button>

@@ -186,8 +186,16 @@ export class PaidAssessmentSourceHandoffRepo {
   }
 
   async latest(sourceCaseId: string, actorEmail: string): Promise<PaidAssessmentSourceHandoff | null> {
+    return this.latestWithClient(this.pool, sourceCaseId, actorEmail);
+  }
+
+  async latestWithClient(
+    client: Pick<Pool, 'query'> | PoolClient,
+    sourceCaseId: string,
+    actorEmail: string,
+  ): Promise<PaidAssessmentSourceHandoff | null> {
     validateInput(sourceCaseId, actorEmail);
-    const result = await this.pool.query<HandoffRow>(
+    const result = await client.query<HandoffRow>(
       `SELECT id,source_case_id,version,feedback_decision_id,report_id,snapshot_json,snapshot_hash,created_by_user_id,created_at
          FROM paid_assessment_source_handoff_v2 WHERE source_case_id=$1 ORDER BY version DESC LIMIT 1`,
       [sourceCaseId],
