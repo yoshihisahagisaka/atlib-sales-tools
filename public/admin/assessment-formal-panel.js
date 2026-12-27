@@ -148,7 +148,7 @@
   })));
   if(same&&current.customerPdfEnabled)reviewBox.append(button('レポートPDFを生成',guarded(async()=>{
    exact();if(editorDirty)throw Error('未保存の審査入力があります。');
-   if(!window.confirm('審査で使用した確認済み根拠から、顧客向けPDFを作成します。独立承認後に提出用PDFを取得できます。'))return;
+   if(!window.confirm('審査で使用した確認済み根拠から、顧客向けPDFを作成します。承認後に提出用PDFを取得できます。'))return;
    const requestId=derivativeRequest(old.id+':customer-report');
    const result=await send('/artifacts/generate',{requestId,reviewId:old.id,reviewPayloadHash:old.payloadHash,
      format:'PDF',purpose:'CUSTOMER_CANDIDATE',mode:'CUSTOMER_REPORT'});
@@ -312,9 +312,16 @@
        source:{artifactId:a.artifactId,version:a.version,sha256:a.sha256}});
      await renderArtifacts();status.textContent=result.status==='FINALIZED'?'PDFを確定しました。別途内部承認が必要です。':'結果確認が必要です。再送しても再アップロードしません。';
     })));
-   if(a.status==='INTERNAL_REVIEW'&&(!a.customerReport||current?.customerPdfEnabled))row.append(button(a.customerReport?'レポートを承認':'内部承認',guarded(async()=>{
-    const reason=a.customerReport?'顧客向けPDFの内容・開示範囲・表示を確認済み':null;
+   if(a.status==='INTERNAL_REVIEW'&&(!a.customerReport||current?.customerPdfEnabled))row.append(button(a.customerReport?(a.generatedByMe?'自己承認':'レポートを承認'):'内部承認',guarded(async()=>{
+    let reason=a.customerReport?'顧客向けPDFの内容・開示範囲・表示を確認済み':null;
     if(!window.confirm(a.customerReport?'確認用PDFを読み、内容・顧客への開示範囲・表示を確認しましたか？ 承認後は権限のある担当者が提出用PDFを取得できます。':'成果物を確認し、内部承認しますか？ 顧客提出ではありません。'))return;
+    if(a.customerReport&&a.generatedByMe){
+     const why=window.prompt('原則は別担当者による承認です。自己承認する理由を入力してください。');
+     if(why===null)return;
+     if(!why.trim())throw Error('自己承認理由を入力してください。');
+     reason+=' / SELF_APPROVAL: '+why.trim();
+     if(reason.length>2000)throw Error('自己承認理由が長すぎます。');
+    }
     await send('/artifacts/'+encodeURIComponent(a.artifactId)+'/approve-internal',{...expected,reviewId:a.reviewId,reviewPayloadHash:a.reviewPayloadHash,reason});
     await renderArtifacts();status.textContent=a.customerReport?'レポートを承認しました。':'内部承認しました。顧客提出不可。';
    })));

@@ -5,13 +5,14 @@ import {Pool} from 'pg';
 import express from 'express';
 import type {AddressInfo} from 'node:net';
 import {createAdminAssessmentFormalRouter} from '../src/routes/adminAssessmentFormal';
+import {CUSTOMER_PDF_SELF_APPROVAL_PREFIX} from '../src/domain/paidAssessmentDeliverableReview';
 import {CUSTOMER_PDF_APPROVAL_REASON,customerPdfReportLineageSchema} from '../src/services/assessmentStandalonePdf';
 import {renderAssessmentCustomerPdf,customerReportHtmlSha256} from '../src/services/assessmentCustomerHtmlPdf';
 import {contentHash} from '../src/domain/diagnosisReport';
 import {withLocalAssessmentCaseAccess} from '../src/services/assessmentCaseAccess';
 import {PaidAssessmentPreparationSelectionRepo} from '../src/services/paidAssessmentPreparationSelectionRepo';
 import {AssessmentWorkspaceDraftRepo} from '../src/services/assessmentWorkspaceDraftRepo';
-import {seedRealAssessmentSource} from './support/assessmentRealSourceFixture';
+import {seedRealAssessmentPreparation,seedRealAssessmentSource} from './support/assessmentRealSourceFixture';
 import {AssessmentCustomerDeliveryRepo,resolveExistingCaseRecipient} from '../src/services/assessmentCustomerDeliveryRepo';
 import {customerCandidateSchema} from '../src/domain/paidAssessmentCustomerDelivery';
 import {AssessmentLocalTextSourceRepo} from '../src/services/assessmentLocalTextSourceRepo';
@@ -165,12 +166,54 @@ for(const simpleReport of [false,true])(simpleReport?runHtmlCommands:runCustomer
    assert.deepEqual(actual,{name:db,superuser:false,bypass:false});
   }
   const author={issuer:'https://accounts.google.com' as const,subject:'p2-author-'+randomUUID()},approver={issuer:'https://accounts.google.com' as const,subject:'p2-approver-'+randomUUID()};
-  const authorPermissions=['WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ',...(simpleReport?['DELIVERABLE_APPROVE_INTERNAL'] as const:[])] as const;
-  const seed=await seedRealAssessmentSource(owner,author.subject,authorPermissions);
-  const approverId=randomUUID();
-  await owner.query(`INSERT INTO public.paid_assessment_case_assignment_v1(case_id,principal_id,issuer,subject,permissions,effective_from,approved_by,approved_at)
-   VALUES($1,$2,'https://accounts.google.com',$3,$4::text[],clock_timestamp()-interval '1 minute',$5,clock_timestamp())`,
-   [seed.caseId,approverId,approver.subject,['WORK_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE',...(simpleReport?['DELIVERABLE_READ']:[])],seed.actor]);
+  const authorPermissions=['WORK_READ','EVIDENCE_RECORD','EVIDENCE_CONFIRM','EVIDENCE_REVIEW','DELIVERABLE_GENERATE','DELIVERABLE_RESERVE','DELIVERABLE_RECONCILE','DELIVERABLE_READ',...(simpleReport?['DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE'] as const:[])] as const;
+   const {seed,approverId}=await (async()=>{
+    if(!simpleReport){
+     const seed=await seedRealAssessmentSource(owner,author.subject,authorPermissions);
+     const approverId=randomUUID();
+     await owner.query(`INSERT INTO public.paid_assessment_case_assignment_v1(case_id,principal_id,issuer,subject,permissions,effective_from,approved_by,approved_at)
+      VALUES($1,$2,'https://accounts.google.com',$3,$4::text[],clock_timestamp()-interval '1 minute',$5,clock_timestamp())`,
+      [seed.caseId,approverId,approver.subject,['WORK_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE'],seed.actor]);
+     return {seed,approverId};
+    }
+    // R2 commercial fixture: grant first, then save under restricted Runtime authority.
+    const authorityUrl=process.env.ASSESSMENT_COMMERCIAL_AUTHORITY_PG_URL;
+    assert.ok(authorityUrl,'ISOLATED_COMMERCIAL_AUTHORITY_REQUIRED');
+    const authority=new Pool({connectionString:authorityUrl,max:1});
+    try{
+     const db=(await owner.query<{name:string}>('SELECT current_database() name')).rows[0]!.name;
+     const identify=async(pool:Pool)=>(await pool.query(`SELECT current_database() AS db,current_user AS actor,session_user AS login,
+      current_setting('server_version_num')::int AS version,rolsuper AS superuser,rolbypassrls AS bypass,
+      rolcreaterole AS createrole,rolcreatedb AS createdb FROM pg_roles WHERE rolname=current_user`)).rows[0]!;
+     for(const [info,role] of [[await identify(runtime),'sales_tools_assessment_login'],[await identify(authority),'sales_tools_assessment_authority_login']] as const){
+      assert.equal(info.db,db);assert.equal(Math.floor(info.version/10000),16);
+      assert.equal(info.actor,role);assert.equal(info.login,role);
+      assert.equal(info.superuser,false);assert.equal(info.bypass,false);assert.equal(info.createrole,false);assert.equal(info.createdb,false);
+     }
+     const prepared=await seedRealAssessmentPreparation(owner),selection=prepared.selected.saved;
+     assert.ok(selection);
+     const expires=new Date(Date.now()+3600000).toISOString();
+     const command='SELECT public.manage_local_paid_assessment_assignment_v1($1::uuid,$2::uuid,$3,$4,$5::text[],$6::timestamptz,$7::integer,$8) AS result';
+     const grant=async(subject:string,permissions:readonly string[],revision:number)=>{
+      const requestId=randomUUID();
+      const result=(await authority.query<{result:{requestId:string;principalId:string;revision:number;action:string;replay:boolean}}>(
+       command,[requestId,prepared.caseId,'GRANT',subject,[...permissions],expires,revision,'synthetic PDF acceptance'])).rows[0]!.result;
+      assert.equal(result.requestId,requestId);assert.equal(result.revision,revision+1);assert.equal(result.action,'GRANT');assert.equal(result.replay,false);
+      return result.principalId;
+     };
+     const principalId=await grant(author.subject,[...authorPermissions,'WORK_WRITE'],0);
+     const approverId=await grant(approver.subject,['WORK_READ','DELIVERABLE_APPROVE_INTERNAL','DELIVERABLE_RELEASE','DELIVERABLE_READ'],1);
+     assert.notEqual(principalId,approverId);
+     const preparation=new PaidAssessmentPreparationSelectionRepo(runtime);
+     const drafts=new AssessmentWorkspaceDraftRepo(preparation,{list:async()=>[]});
+     const saved=await withLocalAssessmentCaseAccess(runtime,prepared.caseId,author,'WORK_WRITE',async(client,access)=>{
+      assert.equal(access.principal_id,principalId);assert.equal(access.mapping_revision,2);
+      return drafts.saveAuthorized(client,access,preparation,{selectionId:selection.id,selectionVersion:selection.version,expectedVersion:0,draft:prepared.model.snapshot.draft},async()=>[]);
+     });
+     assert.equal(saved.version,1);assert.equal(saved.selectionId,selection.id);assert.equal(saved.selectionVersion,selection.version);
+     return {seed:{...prepared,saved,principalId},approverId};
+    }finally{await authority.end();}
+   })();
   const mapping=new Map<string,{kind:'ASSESSMENT_VERIFIED_REFERENCE';id:string;version:number;hash:string}>();
   async function evidence(oldId:string,statement:string,kind:'FACT'|'EVIDENCE'){
    const recorded=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'EVIDENCE_RECORD',async(client,access)=>{
@@ -208,7 +251,8 @@ for(const simpleReport of [false,true])(simpleReport?runHtmlCommands:runCustomer
    let renderedHash:string|undefined,renderCount=0;
    const origin='https://assessment.example.test',app=express();
    app.use(express.json(),(req,_res,next)=>{
-    req.staffIdentity=req.get('x-fixture-role')==='author'?author:approver;next();
+    const role=req.get('x-fixture-role');
+    req.staffIdentity=role==='author'?author:role==='approver'?approver:{issuer:'https://accounts.google.com',subject:'unassigned-'+author.subject};next();
    },createAdminAssessmentFormalRouter({pool:runtime,preparation,workspace,expectedOrigin:origin,enableStandaloneReview:true,
     standaloneArtifactStore:store,enableCustomerRelease:true,customerPdfRenderer:async html=>{
       renderCount++;renderedHash=customerReportHtmlSha256(html);
@@ -222,7 +266,7 @@ for(const simpleReport of [false,true])(simpleReport?runHtmlCommands:runCustomer
    try{
     if(!server.listening)await new Promise<void>(resolve=>server.once('listening',resolve));
     const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/'+seed.caseId;
-    const post=(path:string,role:'author'|'approver',body:unknown)=>fetch(url+path,{method:'POST',headers:{Origin:origin,
+    const post=(path:string,role:'author'|'approver'|'unassigned',body:unknown)=>fetch(url+path,{method:'POST',headers:{Origin:origin,
       'Content-Type':'application/json','X-Assessment-Formal':'1','X-Fixture-Role':role},body:JSON.stringify(body)});
     const command={purpose:'CUSTOMER_CANDIDATE',format:'PDF',mode:'CUSTOMER_REPORT',requestId:randomUUID(),reviewId:review.id,reviewPayloadHash:review.payloadHash};
     assert.equal((await post('/customer-candidates','author',{})).status,404);
@@ -235,8 +279,12 @@ for(const simpleReport of [false,true])(simpleReport?runHtmlCommands:runCustomer
     const stored=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',(client,access)=>
       new AssessmentStoredArtifactRepo(client,access,store).latest(seed.caseId,generated.artifactId));
     assert.equal(stored.artifact.format,'PDF');assert.equal(stored.artifact.status,'INTERNAL_REVIEW');
-    const lineage=customerPdfReportLineageSchema.parse((await owner.query<{derivation_json:unknown}>(
-      'SELECT derivation_json FROM public.paid_assessment_standalone_artifact_command_v1 WHERE artifact_id=$1',[generated.artifactId])).rows[0]!.derivation_json);
+     const lineage=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',async(client)=>{
+      const result=await client.query<{derivation_json:unknown}>(
+       'SELECT derivation_json FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2',[seed.caseId,generated.artifactId]);
+      assert.equal(result.rows.length,1);
+      return customerPdfReportLineageSchema.parse(result.rows[0]!.derivation_json);
+     });
     assert.equal(lineage.renderer,'HTML_PLAYWRIGHT_V1');assert.equal(lineage.sourceSha256,renderedHash);assert.equal(lineage.outputSha256,stored.artifact.artifactSha256);
     const prefix='/artifacts/'+generated.artifactId,expected={expectedVersion:stored.artifact.version,expectedArtifactSha256:stored.artifact.artifactSha256};
     const approval={...expected,reviewId:review.id,reviewPayloadHash:review.payloadHash,reason:CUSTOMER_PDF_APPROVAL_REASON};
@@ -244,15 +292,52 @@ for(const simpleReport of [false,true])(simpleReport?runHtmlCommands:runCustomer
     assert.equal((await post(prefix+'/approve-internal','author',approval)).status,409);
     assert.equal((await post(prefix+'/approve-internal','approver',{...approval,reason:null})).status,409);
     assert.equal((await post(prefix+'/approve-internal','approver',approval)).status,200);
-    assert.equal((await post(prefix+'/download-approved-pdf','author',expected)).status,403);
+    assert.equal((await post(prefix+'/download-approved-pdf','unassigned',expected)).status,403);
     assert.equal((await post(prefix+'/download-approved-pdf','approver',{...expected,expectedArtifactSha256:'0'.repeat(64)})).status,409);
     const downloaded=await post(prefix+'/download-approved-pdf','approver',expected);
     assert.equal(downloaded.status,200);assert.equal(downloaded.headers.get('x-assessment-output-status'),'CUSTOMER_APPROVED_PDF');
     const bytes=Buffer.from(await downloaded.arrayBuffer());
     assert.equal(bytes.subarray(0,5).toString('ascii'),'%PDF-');
     assert.equal(createHash('sha256').update(bytes).digest('hex'),stored.artifact.artifactSha256);
-    assert.equal((await owner.query('SELECT count(*)::int AS n FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1',[seed.caseId])).rows[0]!.n,1);
-    assert.equal((await owner.query('SELECT count(*)::int AS n FROM public.paid_assessment_customer_candidate_v1 WHERE case_id=$1',[seed.caseId])).rows[0]!.n,0);
+    const second=await post('/artifacts/generate','author',{...command,requestId:randomUUID()});
+    assert.equal(second.status,201);
+    const selfId=(await second.json() as {artifactId:string}).artifactId;
+    assert.notEqual(selfId,generated.artifactId);
+    const selfArtifact=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',(client,access)=>
+      new AssessmentStoredArtifactRepo(client,access,store).latest(seed.caseId,selfId));
+    const selfPrefix='/artifacts/'+selfId,selfExpected={expectedVersion:selfArtifact.artifact.version,expectedArtifactSha256:selfArtifact.artifact.artifactSha256};
+    const selfApproval={...approval,...selfExpected,reason:CUSTOMER_PDF_SELF_APPROVAL_PREFIX+'責任者による確認'};
+    assert.equal((await post(selfPrefix+'/download-approved-pdf','author',selfExpected)).status,409);
+    assert.equal((await post(selfPrefix+'/approve-internal','unassigned',selfApproval)).status,403);
+    assert.equal((await post(selfPrefix+'/approve-internal','author',{...selfApproval,reason:null})).status,409);
+    assert.equal((await post(selfPrefix+'/approve-internal','author',{...selfApproval,reason:CUSTOMER_PDF_APPROVAL_REASON})).status,409);
+    assert.equal((await post(selfPrefix+'/approve-internal','approver',selfApproval)).status,409);
+    await assert.rejects(withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_APPROVE_INTERNAL',async(client,access)=>{
+      await client.query(`INSERT INTO public.paid_assessment_deliverable_review_event_v1
+        (id,artifact_id,sequence,action,actor_user_id,reason,created_at) VALUES($1,$2,2,'APPROVED_INTERNAL',$3,NULL,clock_timestamp())`,
+        [randomUUID(),selfId,access.principal_id]);
+    }),/cannot approve own artifact/);
+    assert.equal((await post(selfPrefix+'/approve-internal','author',selfApproval)).status,200);
+    const selfApproved=await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',(client,access)=>
+      new AssessmentStoredArtifactRepo(client,access,store).latest(seed.caseId,selfId));
+    assert.equal(selfApproved.artifact.events.at(-1)?.actor,seed.principalId);
+    assert.equal(selfApproved.artifact.events.at(-1)?.reason,selfApproval.reason);
+    const listed=await post('/artifacts/list','author',{});
+    assert.equal(listed.status,200);
+    const listedItems=(await listed.json() as {items:{artifactId:string;customerPdfApproved?:boolean;generatedByMe?:boolean}[]}).items;
+    assert.equal(listedItems.find(item=>item.artifactId===selfId)?.customerPdfApproved,true);
+    assert.equal(listedItems.find(item=>item.artifactId===selfId)?.generatedByMe,true);
+    assert.equal((await post(selfPrefix+'/download-approved-pdf','author',{...selfExpected,expectedArtifactSha256:'0'.repeat(64)})).status,409);
+    const selfDownload=await post(selfPrefix+'/download-approved-pdf','author',selfExpected);
+    assert.equal(selfDownload.status,200);
+    assert.equal(selfDownload.headers.get('x-assessment-output-status'),'CUSTOMER_APPROVED_PDF');
+    const selfBytes=Buffer.from(await selfDownload.arrayBuffer());
+    assert.equal(selfBytes.subarray(0,5).toString('ascii'),'%PDF-');
+    assert.equal(createHash('sha256').update(selfBytes).digest('hex'),selfExpected.expectedArtifactSha256);
+     await withLocalAssessmentCaseAccess(runtime,seed.caseId,author,'DELIVERABLE_READ',async(client)=>{
+      assert.equal((await client.query('SELECT count(*)::int AS n FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1',[seed.caseId])).rows[0]!.n,2);
+      assert.equal((await client.query('SELECT count(*)::int AS n FROM public.paid_assessment_customer_candidate_v1 WHERE case_id=$1',[seed.caseId])).rows[0]!.n,0);
+     });
    }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
    return;
   }

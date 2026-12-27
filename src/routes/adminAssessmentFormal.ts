@@ -21,6 +21,7 @@ import {buildStandaloneReviewAuthority} from '../services/assessmentStandaloneAr
 import type {AssessmentArtifactStore} from '../services/assessmentArtifactStorage';
 import {generateStandaloneAssessmentArtifact,standaloneGenerateCommandSchema,customerPdfReportCommandSchema,assertStandaloneDerivativeCurrent} from '../services/assessmentStandaloneArtifactWorkflow';
 import {CUSTOMER_PDF_APPROVAL_REASON,customerPdfReportLineageSchema,type AssessmentPdfConverter} from '../services/assessmentStandalonePdf';
+import {CUSTOMER_PDF_SELF_APPROVAL_PREFIX,isCustomerPdfSelfApprovalReason,isApprovedCustomerPdf,sameDeliverableActor} from '../domain/paidAssessmentDeliverableReview';
 import type {AssessmentCustomerPdfRenderer} from '../services/assessmentCustomerHtmlPdf';
 import {AssessmentCustomerDeliveryRepo,type CustomerDeliveryEvidenceVerifier} from '../services/assessmentCustomerDeliveryRepo';
 import {customerApprovalSchema,customerCandidateSchema,customerDeliveryOutcomeCommandSchema,customerReleaseCommandSchema} from '../domain/paidAssessmentCustomerDelivery';
@@ -295,8 +296,11 @@ export function createAdminAssessmentFormalRouter(deps:{
             WHERE case_id=$1 AND artifact_id=$2`,[caseId.data,artifactId.data]);
           if(manifest.rows.length!==1)throw new TypeError('ASSESSMENT_DERIVATIVE_MANIFEST_MISSING');
           const customerReport=customerPdfReportLineageSchema.safeParse(manifest.rows[0]!.derivation_json).success;
-          if(customerReport?(!customerPdfEnabled||manifest.rows[0]!.purpose!=='CUSTOMER_CANDIDATE'||body.data.reason!==CUSTOMER_PDF_APPROVAL_REASON):
-            body.data.reason===CUSTOMER_PDF_APPROVAL_REASON)throw new TypeError('ASSESSMENT_CUSTOMER_PDF_APPROVAL_REQUIRED');
+          const self=sameDeliverableActor(access.principal_id,current.artifact.generatedBy);
+          if(customerReport?(!customerPdfEnabled||manifest.rows[0]!.purpose!=='CUSTOMER_CANDIDATE'||
+            (self?!isCustomerPdfSelfApprovalReason(body.data.reason):body.data.reason!==CUSTOMER_PDF_APPROVAL_REASON)):
+            (body.data.reason===CUSTOMER_PDF_APPROVAL_REASON||body.data.reason?.startsWith(CUSTOMER_PDF_SELF_APPROVAL_PREFIX)))
+            throw new TypeError('ASSESSMENT_CUSTOMER_PDF_APPROVAL_REQUIRED');
           await assertStandaloneDerivativeCurrent(client,access,privateStore,current.artifact,review,manifest.rows[0]!.derivation_json,manifest.rows[0]!,deps.documents);
           const clock=await client.query<{at:Date|string}>('SELECT clock_timestamp() AS at');
           const raw=clock.rows[0]?.at,at=raw instanceof Date?raw:new Date(raw??'');
@@ -346,7 +350,7 @@ export function createAdminAssessmentFormalRouter(deps:{
       }
     });
     // No delivery package, recipient, external receipt, or new DB state.
-    // Current case authority and immutable independent PDF approval are enough.
+    // Current case authority and immutable PDF approval are enough.
     if(customerPdfEnabled)router.post('/:caseId/artifacts/:artifactId/download-approved-pdf',async(req,res)=>{
       if(!requestContext(req,res))return;
       const caseId=uuid.safeParse(req.params.caseId),artifactId=uuid.safeParse(req.params.artifactId);
@@ -362,9 +366,7 @@ export function createAdminAssessmentFormalRouter(deps:{
           const review=await new AssessmentStandaloneReviewRepo(client,access,deps.preparation,deps.workspace,originalReader(client,access))
             .readForArtifact({id:manifest.review_id,payloadHash:manifest.review_payload_hash});
           const {artifact,location,bytes}=await new AssessmentStoredArtifactRepo(client,access,privateStore).forCustomerPackage(caseId.data,artifactId.data);
-          const approval=artifact.events.at(-1);
-          if(artifact.format!=='PDF'||artifact.status!=='INTERNALLY_APPROVED'||approval?.action!=='APPROVED_INTERNAL'||
-            approval.reason!==CUSTOMER_PDF_APPROVAL_REASON||approval.actor===artifact.generatedBy||access.principal_id===artifact.generatedBy||
+          if(!isApprovedCustomerPdf(artifact)||
             artifact.version!==body.data.expectedVersion||artifact.artifactSha256!==body.data.expectedArtifactSha256||
             location.sha256!==artifact.artifactSha256||bytes.length!==location.sizeBytes||createHash('sha256').update(bytes).digest('hex')!==artifact.artifactSha256||
             bytes.subarray(0,5).toString('ascii')!=='%PDF-')throw new TypeError('ASSESSMENT_CUSTOMER_PDF_NOT_APPROVED');

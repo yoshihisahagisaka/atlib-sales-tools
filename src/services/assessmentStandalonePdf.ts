@@ -41,7 +41,7 @@ export const customerPdfReportLineageSchema=z.object({
 }).strict();
 export const storedAssessmentPdfLineageSchema=z.union([lineageSchema,customerPdfReportLineageSchema]);
 export type StoredAssessmentPdfLineage=z.infer<typeof storedAssessmentPdfLineageSchema>;
-export const CUSTOMER_PDF_APPROVAL_REASON='顧客向けPDFの内容・開示範囲・表示を確認済み';
+export {CUSTOMER_PDF_APPROVAL_REASON} from '../domain/paidAssessmentDeliverableReview';
 function stop(code:string):never{throw new TypeError(code);}
 function sha(value:Uint8Array){return createHash('sha256').update(value).digest('hex');}
 function checkBytes(b:Uint8Array,kind:'DOCX'|'PDF'){

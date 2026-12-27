@@ -255,3 +255,50 @@ BEGIN
     RAISE EXCEPTION 'ASSESSMENT_AUTHORITY_ACL_MISMATCH';
   END IF;
 END $$;
+
+-- Commercial PDF only: preserve historical 045 bytes and append the forward change here.
+CREATE OR REPLACE FUNCTION public.validate_assessment_deliverable_event()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE prior_action TEXT; prior_sequence INTEGER; prior_created_at TIMESTAMPTZ;
+  evidence_hash TEXT; option_hash TEXT; generated_by TEXT; generated_at TIMESTAMPTZ;
+BEGIN
+  -- Serialize event insertion for one immutable artifact. The application must
+  -- insert artifact + GENERATED event, or one review event, in one transaction.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('assessment-artifact:' || NEW.artifact_id::TEXT, 0));
+  SELECT evidence_review_hash,option_scenario_review_hash,created_by_user_id,created_at
+    INTO evidence_hash,option_hash,generated_by,generated_at
+    FROM public.paid_assessment_deliverable_artifact_v1 WHERE id=NEW.artifact_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Unknown deliverable artifact'; END IF;
+  SELECT action,sequence,created_at INTO prior_action,prior_sequence,prior_created_at FROM public.paid_assessment_deliverable_review_event_v1
+    WHERE artifact_id=NEW.artifact_id ORDER BY sequence DESC LIMIT 1;
+  IF prior_sequence IS NULL THEN
+    IF NEW.sequence<>1 OR NEW.action<>'GENERATED' THEN RAISE EXCEPTION 'First event must be GENERATED'; END IF;
+    IF NEW.actor_user_id<>generated_by OR NEW.created_at<>generated_at THEN RAISE EXCEPTION 'Generated event must match artifact actor and time'; END IF;
+  ELSE
+    IF NEW.sequence<>prior_sequence+1 THEN RAISE EXCEPTION 'Non-contiguous deliverable event sequence'; END IF;
+    IF NEW.created_at<prior_created_at THEN RAISE EXCEPTION 'Deliverable event time must be monotonic'; END IF;
+    IF prior_action='SUPERSEDED' THEN RAISE EXCEPTION 'Terminal deliverable state'; END IF;
+    IF prior_action IN ('RETURNED','APPROVED_INTERNAL') AND NEW.action<>'SUPERSEDED' THEN RAISE EXCEPTION 'Only supersede may follow review result'; END IF;
+    IF NEW.action='GENERATED' THEN RAISE EXCEPTION 'GENERATED may occur only once'; END IF;
+    IF NEW.action='RETURNED' AND (NEW.reason IS NULL OR btrim(NEW.reason)='') THEN RAISE EXCEPTION 'Return reason required'; END IF;
+    IF NEW.action='APPROVED_INTERNAL' AND (evidence_hash IS NULL OR option_hash IS NULL) THEN RAISE EXCEPTION 'Review hashes required'; END IF;
+    IF NEW.action='APPROVED_INTERNAL' AND lower(btrim(NEW.actor_user_id))=lower(btrim(generated_by)) THEN
+      IF pg_catalog.current_setting('atlib.assessment_mode',true) IS DISTINCT FROM 'LOCAL'
+         OR pg_catalog.current_setting('atlib.assessment_permission',true) IS DISTINCT FROM 'DELIVERABLE_APPROVE_INTERNAL'
+         OR pg_catalog.current_setting('atlib.assessment_principal',true) IS DISTINCT FROM NEW.actor_user_id
+         OR NEW.reason IS NULL OR char_length(NEW.reason)>2000
+         OR left(NEW.reason,char_length('顧客向けPDFの内容・開示範囲・表示を確認済み / SELF_APPROVAL: '))<>'顧客向けPDFの内容・開示範囲・表示を確認済み / SELF_APPROVAL: '
+         OR substring(NEW.reason FROM char_length('顧客向けPDFの内容・開示範囲・表示を確認済み / SELF_APPROVAL: ')+1) !~ '[^[:space:]]'
+         OR NOT EXISTS(SELECT 1 FROM public.paid_assessment_standalone_artifact_command_v1 m
+           WHERE m.artifact_id=NEW.artifact_id AND m.case_id::TEXT=pg_catalog.current_setting('atlib.assessment_case',true)
+             AND m.author_id::TEXT=generated_by AND m.format='PDF' AND m.purpose='CUSTOMER_CANDIDATE'
+             AND m.derivation_json->>'format'='PDF' AND m.derivation_json->>'source'='CUSTOMER_REPORT'
+             AND m.derivation_json->>'renderer'='HTML_PLAYWRIGHT_V1') THEN
+        RAISE EXCEPTION 'Deliverable author cannot approve own artifact without authorized customer PDF self-approval reason';
+      END IF;
+    ELSIF NEW.action='APPROVED_INTERNAL' AND left(NEW.reason,char_length('顧客向けPDFの内容・開示範囲・表示を確認済み / SELF_APPROVAL: '))='顧客向けPDFの内容・開示範囲・表示を確認済み / SELF_APPROVAL: ' THEN
+      RAISE EXCEPTION 'Invalid self-approval actor';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;

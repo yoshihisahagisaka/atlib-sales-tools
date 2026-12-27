@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
-import {validateStoredDeliverableArtifact,reviewDeliverableArtifact,supersedeDeliverableArtifact,deliverableReviewActionSchema,deliverableReviewAuthoritySchema,
+import {validateStoredDeliverableArtifact,reviewDeliverableArtifact,supersedeDeliverableArtifact,deliverableReviewActionSchema,deliverableReviewAuthoritySchema,isApprovedCustomerPdf,sameDeliverableActor,CUSTOMER_PDF_SELF_APPROVAL_PREFIX,
   type DeliverableArtifact,type DeliverableReviewAction,type DeliverableReviewAuthority} from '../domain/paidAssessmentDeliverableReview';
 import {artifactLocationSchema,assessmentArtifactKey,type AssessmentArtifactLocation,type AssessmentArtifactStore,type AssessmentArtifactTarget} from './assessmentArtifactStorage';
 import {assertAssessmentCaseAccess,type AssessmentCaseAccess} from './assessmentCaseAccess';
-import {customerPdfReportLineageSchema,CUSTOMER_PDF_APPROVAL_REASON} from './assessmentStandalonePdf';
+import {customerPdfReportLineageSchema} from './assessmentStandalonePdf';
 
 const uuid=z.string().uuid();
 function stop(code:string):never{throw new TypeError(code);}
@@ -97,7 +97,7 @@ export class AssessmentStoredArtifactRepo{
       const customerReport=row.purpose==='CUSTOMER_CANDIDATE'&&artifact.format==='PDF'&&customerPdfReportLineageSchema.safeParse(row.derivation_json).success;
       items.push({artifactId:artifact.artifactId,version:artifact.version,format:artifact.format,sha256:artifact.artifactSha256,
         status:artifact.status,reviewId:row.review_id,reviewPayloadHash:row.review_payload_hash,generatedAt:artifact.generatedAt,
-        ...(customerReport?{customerReport:true,customerPdfApproved:artifact.status==='INTERNALLY_APPROVED'&&artifact.events.at(-1)?.reason===CUSTOMER_PDF_APPROVAL_REASON}:{})});
+        ...(customerReport?{customerReport:true,customerPdfApproved:isApprovedCustomerPdf(artifact),generatedByMe:sameDeliverableActor(artifact.generatedBy,this.access.principal_id)}:{})});
     }
     return items;
   }
@@ -167,6 +167,13 @@ export class AssessmentStoredArtifactRepo{
     const verifiedAuthority=deliverableReviewAuthoritySchema.parse(authority);
     if(verifiedAuthority.authenticatedActor!==this.access.principal_id)stop('ASSESSMENT_ARTIFACT_ACTOR_MISMATCH');
     const current=await this.load(caseId,artifactId);
+    if(command.action==='APPROVE_INTERNAL'&&command.reason?.startsWith(CUSTOMER_PDF_SELF_APPROVAL_PREFIX)){
+      const manifest=await this.client.query<{purpose:string;derivation_json:unknown}>(`SELECT purpose,derivation_json
+        FROM public.paid_assessment_standalone_artifact_command_v1 WHERE case_id=$1 AND artifact_id=$2`,[caseId,artifactId]);
+      if(manifest.rows.length!==1||manifest.rows[0]?.purpose!=='CUSTOMER_CANDIDATE'||
+        !customerPdfReportLineageSchema.safeParse(manifest.rows[0]?.derivation_json).success)
+        stop('ASSESSMENT_CUSTOMER_PDF_APPROVAL_REQUIRED');
+    }
     const bytes=await this.store.read(target(current.artifact),current.location);
     const result=reviewDeliverableArtifact(current.artifact,command,verifiedAuthority,bytes);
     await this.append(artifactId,result.events.at(-1)!);
